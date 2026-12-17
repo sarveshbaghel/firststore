@@ -1,0 +1,885 @@
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { phoneSchema } from '@firststore/shared';
+import { Customer } from '../../models/Customer';
+import { Store } from '../../models/Store';
+import { Category, Product } from '../../models/Catalogue';
+import { InventoryItem } from '../../models/InventoryItem';
+import { Banner, Coupon } from '../../models/Promotion';
+import { Order } from '../../models/Order';
+import { Refund } from '../../models/Refund';
+import { SupportTicket } from '../../models/SupportTicket';
+import { env } from '../../config/env';
+import { Errors } from '../../utils/errors';
+import { validate } from '../../middleware/validate';
+import { requireCustomerAuth } from '../../middleware/auth';
+import { idempotencyGuard } from '../../middleware/idempotency';
+import { getIO } from '../../realtime/socket';
+
+const router = Router();
+
+/**
+ * POST /v1/customer/auth/send-otp
+ */
+router.post(
+  '/auth/send-otp',
+  validate({ body: z.object({ phone: phoneSchema }) }),
+  async (req, res, next) => {
+    try {
+      const { phone } = req.body;
+      let customer = await Customer.findOne({ phone });
+      if (!customer) {
+        customer = await Customer.create({
+          name: 'FirstStore Guest',
+          phone,
+          city: 'Jaipur',
+          referralCode: `FS${phone.slice(-6)}`,
+        });
+      }
+
+      if (customer.otpLockUntil && customer.otpLockUntil > new Date()) {
+        return next(
+          Errors.locked('Too many wrong OTP attempts. Please try again after 15 minutes')
+        );
+      }
+
+      const otp =
+        env.NODE_ENV === 'production'
+          ? Math.floor(100000 + Math.random() * 900000).toString()
+          : '123456';
+
+      customer.pendingOtp = otp;
+      customer.pendingOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+      await customer.save();
+
+      res.json({
+        sent: true,
+        expiresInSeconds: 300,
+        ...(env.NODE_ENV !== 'production' ? { devOtp: otp } : {}),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /v1/customer/auth/verify-otp
+ */
+router.post(
+  '/auth/verify-otp',
+  validate({
+    body: z.object({
+      phone: phoneSchema,
+      otp: z.string().regex(/^\d{6}$/, 'Enter a 6-digit OTP'),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const { phone, otp } = req.body;
+      const customer = await Customer.findOne({ phone });
+      if (!customer) return next(Errors.notFound('Customer'));
+
+      if (customer.otpLockUntil && customer.otpLockUntil > new Date()) {
+        return next(Errors.locked('Account locked for 15 minutes due to 5 wrong OTP attempts'));
+      }
+
+      if (
+        !customer.pendingOtp ||
+        !customer.pendingOtpExpiresAt ||
+        customer.pendingOtpExpiresAt < new Date()
+      ) {
+        return next(Errors.badRequest('OTP expired. Resend'));
+      }
+
+      if (customer.pendingOtp !== otp) {
+        customer.failedOtpAttempts += 1;
+        const left = Math.max(0, 5 - customer.failedOtpAttempts);
+        if (customer.failedOtpAttempts >= 5) {
+          customer.otpLockUntil = new Date(Date.now() + 15 * 60 * 1000);
+        }
+        await customer.save();
+        return next(
+          Errors.unauthorized(
+            left === 0
+              ? 'Account locked for 15 minutes due to 5 wrong OTP attempts'
+              : `Incorrect OTP. ${left} attempts left`
+          )
+        );
+      }
+
+      customer.pendingOtp = undefined;
+      customer.pendingOtpExpiresAt = undefined;
+      customer.failedOtpAttempts = 0;
+      customer.otpLockUntil = undefined;
+      await customer.save();
+
+      const accessToken = jwt.sign(
+        { id: customer.id, phone: customer.phone, name: customer.name, type: 'customer' },
+        env.JWT_ACCESS_SECRET,
+        { expiresIn: '30d' }
+      );
+
+      res.json({
+        accessToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/profile', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const customer = await Customer.findById(req.customer!.id)
+      .select('-pendingOtp -failedOtpAttempts')
+      .lean();
+    if (!customer) return next(Errors.notFound('Customer'));
+    res.json({ customer });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  '/profile',
+  requireCustomerAuth,
+  validate({
+    body: z.object({
+      name: z.string().trim().min(2).max(50).optional(),
+      email: z.string().email().optional().or(z.literal('')),
+      language: z.enum(['en', 'hi']).optional(),
+      notificationPrefs: z
+        .object({ offers: z.boolean(), reminders: z.boolean() })
+        .optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const customer = await Customer.findByIdAndUpdate(req.customer!.id, req.body, {
+        new: true,
+      }).select('-pendingOtp');
+      res.json({ customer });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/addresses',
+  requireCustomerAuth,
+  validate({
+    body: z.object({
+      label: z.enum(['home', 'work', 'other']).default('home'),
+      house: z.string().trim().min(1, 'House / Flat is required'),
+      street: z.string().optional(),
+      landmark: z.string().optional(),
+      receiverName: z.string().optional(),
+      receiverPhone: z.string().optional(),
+      city: z.string().trim().min(2),
+      lat: z.number(),
+      lng: z.number(),
+      isDefault: z.boolean().default(true),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const customer = await Customer.findById(req.customer!.id);
+      if (!customer) return next(Errors.notFound('Customer'));
+
+      if (req.body.isDefault) {
+        customer.addresses.forEach((a) => {
+          a.isDefault = false;
+        });
+      }
+      customer.addresses.push(req.body);
+      await customer.save();
+      res.status(201).json({ addresses: customer.addresses });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/addresses/:addrId', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const customer = await Customer.findById(req.customer!.id);
+    if (!customer) return next(Errors.notFound('Customer'));
+    if (customer.addresses.length <= 1) {
+      return next(Errors.badRequest('Cannot delete the only address'));
+    }
+    customer.addresses = customer.addresses.filter(
+      (a) => a._id?.toString() !== req.params.addrId
+    );
+    await customer.save();
+    res.json({ addresses: customer.addresses });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /v1/customer/delete-account
+ * Blocked while an open order exists (PRD 17.8 & T-CU-10).
+ */
+router.post('/delete-account', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const openOrder = await Order.findOne({
+      customerId: req.customer!.id,
+      status: {
+        $in: [
+          'placed',
+          'accepted_by_store',
+          'packing',
+          'packed',
+          'rider_assigned',
+          'picked_up',
+          'out_for_delivery',
+        ],
+      },
+    });
+    if (openOrder) {
+      return next(Errors.badRequest('Cannot delete account while an order is open'));
+    }
+
+    await Customer.findByIdAndUpdate(req.customer!.id, {
+      name: 'Deleted User',
+      email: undefined,
+      isAnonymised: true,
+      addresses: [],
+    });
+
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /v1/customer/home?storeId=...
+ */
+router.get('/home', async (req, res, next) => {
+  try {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    const store = storeId
+      ? await Store.findById(storeId).lean()
+      : await Store.findOne({ status: { $in: ['open', 'busy'] } }).lean();
+
+    if (!store) {
+      return res.json({ store: null, banners: [], categories: [], rails: {} });
+    }
+
+    const [banners, categories, invRows] = await Promise.all([
+      Banner.find({ isActive: true }).sort({ sortOrder: 1 }).lean(),
+      Category.find({ isActive: true, level: 1 }).sort({ sortOrder: 1 }).lean(),
+      InventoryItem.find({ storeId: store._id, isAvailable: true })
+        .populate('productId')
+        .limit(200)
+        .lean(),
+    ]);
+
+    const availableProducts = invRows
+      .filter((i) => i.productId && (i.productId as unknown as { status: string }).status === 'active')
+      .map((i) => {
+        const p = i.productId as unknown as Record<string, unknown> & {
+          mrp: number;
+          sellingPrice: number;
+        };
+        return {
+          ...p,
+          stockAvailable: Math.max(0, i.onHand - i.reserved),
+        };
+      });
+
+    const catIdsWithStock = new Set(
+      availableProducts.map((p) => String((p as { categoryId?: unknown }).categoryId))
+    );
+    const activeCategories = categories.filter((c) => catIdsWithStock.has(c._id.toString()));
+
+    const deals = availableProducts.filter((p) => p.mrp > p.sellingPrice).slice(0, 12);
+    const trending = availableProducts.slice(0, 12);
+    const essentials = availableProducts.slice(12, 24);
+
+    res.json({
+      store: {
+        id: store._id,
+        name: store.name,
+        code: store.code,
+        city: store.city,
+        status: store.status,
+        etaMins: (store.packingTimeTargetMins || 3) + 9 + (store.status === 'busy' ? store.busyExtraMins || 10 : 0),
+        minOrderValue: store.minOrderValue,
+        deliveryFee: store.deliveryFee,
+        freeDeliveryThreshold: store.freeDeliveryThreshold,
+      },
+      banners,
+      categories: activeCategories,
+      rails: {
+        trending,
+        deals,
+        essentials,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /v1/customer/products
+ */
+router.get('/products', async (req, res, next) => {
+  try {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'relevance';
+    const vegOnly = req.query.vegOnly === 'true';
+    const inOffer = req.query.inOffer === 'true';
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = 20;
+
+    const filter: Record<string, unknown> = { status: 'active' };
+    if (categoryId) filter.categoryId = categoryId;
+    if (vegOnly) filter.vegFlag = 'veg';
+    if (inOffer) filter.$expr = { $lt: ['$sellingPrice', '$mrp'] };
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      filter.$or = [{ name: regex }, { nameHi: regex }, { brand: regex }, { tags: regex }];
+    }
+
+    const sortObj: Record<string, 1 | -1> =
+      sort === 'price_asc'
+        ? { sellingPrice: 1 }
+        : sort === 'price_desc'
+          ? { sellingPrice: -1 }
+          : { createdAt: -1 };
+
+    const [products, total] = await Promise.all([
+      Product.find(filter)
+        .sort(sortObj)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Product.countDocuments(filter),
+    ]);
+
+    let invMap = new Map<string, number>();
+    if (storeId && products.length > 0) {
+      const inv = await InventoryItem.find({
+        storeId,
+        productId: { $in: products.map((p) => p._id) },
+      }).lean();
+      invMap = new Map(
+        inv.map((i) => [i.productId.toString(), i.isAvailable ? Math.max(0, i.onHand - i.reserved) : 0])
+      );
+    }
+
+    const items = products.map((p) => ({
+      ...p,
+      stockAvailable: storeId ? (invMap.get(p._id.toString()) ?? 0) : 25,
+    }));
+
+    res.json({ items, total, page, hasMore: page * limit < total });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/products/:id', async (req, res, next) => {
+  try {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : undefined;
+    const product = await Product.findById(req.params.id).populate('categoryId', 'name nameHi').lean();
+    if (!product) return next(Errors.notFound('Product'));
+
+    let stockAvailable = 25;
+    if (storeId) {
+      const inv = await InventoryItem.findOne({ storeId, productId: product._id }).lean();
+      stockAvailable = inv && inv.isAvailable ? Math.max(0, inv.onHand - inv.reserved) : 0;
+    }
+
+    const similar = await Product.find({
+      categoryId: product.categoryId,
+      _id: { $ne: product._id },
+      status: 'active',
+    })
+      .limit(10)
+      .lean();
+
+    res.json({ product: { ...product, stockAvailable }, similar });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/coupons', async (_req, res, next) => {
+  try {
+    const now = new Date();
+    const items = await Coupon.find({
+      isActive: true,
+      validFrom: { $lte: now },
+      validTo: { $gte: now },
+    }).lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /v1/customer/cart/validate
+ * Re-validates stock, prices, fees, and coupon rules on the server (PRD 12.9, 17.5, T-CU-03, T-CU-04).
+ */
+router.post('/cart/validate', async (req, res, next) => {
+  try {
+    const { storeId, items = [], couponCode, tip = 0 } = req.body as {
+      storeId: string;
+      items: { productId: string; qty: number }[];
+      couponCode?: string;
+      tip?: number;
+    };
+
+    const store = await Store.findById(storeId).lean();
+    if (!store) return next(Errors.notFound('Store'));
+
+    const productIds = items.map((i) => i.productId);
+    const [products, invRows] = await Promise.all([
+      Product.find({ _id: { $in: productIds } }).lean(),
+      InventoryItem.find({ storeId, productId: { $in: productIds } }).lean(),
+    ]);
+
+    const prodMap = new Map(products.map((p) => [p._id.toString(), p]));
+    const invMap = new Map(invRows.map((i) => [i.productId.toString(), i]));
+
+    let itemTotal = 0;
+    let mrpTotal = 0;
+    let gstTotal = 0;
+    const availableItems = [];
+    const unavailableItems = [];
+
+    for (const row of items) {
+      const p = prodMap.get(row.productId);
+      const inv = invMap.get(row.productId);
+      const avail = inv && inv.isAvailable ? Math.max(0, inv.onHand - inv.reserved) : 0;
+
+      if (!p || p.status !== 'active' || avail < row.qty) {
+        unavailableItems.push({
+          productId: row.productId,
+          name: p?.name ?? 'Item',
+          availableQty: avail,
+        });
+        continue;
+      }
+
+      const lineTotal = p.sellingPrice * row.qty;
+      itemTotal += lineTotal;
+      mrpTotal += p.mrp * row.qty;
+      gstTotal += Math.round((lineTotal * p.gstPercent) / (100 + p.gstPercent));
+      availableItems.push({
+        productId: p._id,
+        name: p.name,
+        packSize: p.packSize,
+        qty: row.qty,
+        mrp: p.mrp,
+        sellingPrice: p.sellingPrice,
+        image: p.images[0],
+      });
+    }
+
+    let couponDiscount = 0;
+    let couponError: string | null = null;
+    if (couponCode && couponCode.trim()) {
+      const coupon = await Coupon.findOne({
+        code: couponCode.trim().toUpperCase(),
+        isActive: true,
+      }).lean();
+
+      if (!coupon || coupon.validTo < new Date()) {
+        couponError = 'This coupon cannot be applied to your cart';
+      } else if (itemTotal < coupon.minCartValue) {
+        const shortfall = Math.ceil(coupon.minCartValue - itemTotal);
+        couponError = `Add ₹${shortfall} more to use this coupon`;
+      } else {
+        if (coupon.type === 'flat') couponDiscount = coupon.value;
+        else if (coupon.type === 'percent') {
+          const raw = Math.round((itemTotal * coupon.value) / 100);
+          couponDiscount = coupon.maxDiscount > 0 ? Math.min(raw, coupon.maxDiscount) : raw;
+        }
+      }
+    }
+
+    const deliveryFee =
+      itemTotal === 0
+        ? 0
+        : itemTotal >= store.freeDeliveryThreshold || couponCode?.toUpperCase() === 'FREEDEL'
+          ? 0
+          : store.deliveryFee;
+    const handlingFee = itemTotal > 0 ? 5 : 0;
+    const discount = Math.max(0, mrpTotal - itemTotal);
+    const grandTotal = Math.max(
+      0,
+      Math.round(itemTotal - couponDiscount + deliveryFee + handlingFee + tip)
+    );
+
+    res.json({
+      storeOpen: ['open', 'busy'].includes(store.status),
+      minOrderValue: store.minOrderValue,
+      freeDeliveryThreshold: store.freeDeliveryThreshold,
+      availableItems,
+      unavailableItems,
+      couponDiscount,
+      couponError,
+      bill: {
+        itemTotal,
+        discount,
+        couponDiscount,
+        deliveryFee,
+        handlingFee,
+        surgeFee: 0,
+        gstTotal,
+        tip,
+        grandTotal,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /v1/customer/orders
+ * Authenticated idempotent checkout (PRD 12.10, 17.6, T-CU-05).
+ */
+router.post(
+  '/orders',
+  requireCustomerAuth,
+  idempotencyGuard,
+  validate({
+    body: z.object({
+      storeId: z.string().min(1),
+      deliveryAddress: z.object({
+        house: z.string().min(1),
+        street: z.string().optional(),
+        landmark: z.string().optional(),
+        city: z.string().min(2),
+        lat: z.number(),
+        lng: z.number(),
+      }),
+      items: z.array(z.object({ productId: z.string(), qty: z.number().int().min(1) })).min(1),
+      paymentMode: z.enum(['upi', 'card', 'netbanking', 'wallet', 'cod']),
+      couponCode: z.string().optional(),
+      useWallet: z.boolean().default(false),
+      instructions: z.string().optional(),
+      leaveAtDoor: z.boolean().default(false),
+      tip: z.number().min(0).default(0),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const customer = await Customer.findById(req.customer!.id);
+      if (!customer) return next(Errors.notFound('Customer'));
+      if (customer.isBlocked) return next(Errors.forbidden('Your account is blocked'));
+
+      const store = await Store.findById(req.body.storeId);
+      if (!store || !['open', 'busy'].includes(store.status)) {
+        return next(Errors.badRequest('The store is closed now'));
+      }
+
+      const productIds = req.body.items.map((i: { productId: string }) => i.productId);
+      const products = await Product.find({ _id: { $in: productIds }, status: 'active' }).lean();
+      const prodMap = new Map(products.map((p) => [p._id.toString(), p]));
+
+      let itemTotal = 0;
+      let mrpTotal = 0;
+      let gstTotal = 0;
+      const orderItems = [];
+
+      for (const reqItem of req.body.items as { productId: string; qty: number }[]) {
+        const prod = prodMap.get(reqItem.productId);
+        if (!prod) return next(Errors.badRequest('Some items are no longer available'));
+
+        const inv = await InventoryItem.findOneAndUpdate(
+          {
+            storeId: store._id,
+            productId: prod._id,
+            isAvailable: true,
+            $expr: { $gte: [{ $subtract: ['$onHand', '$reserved'] }, reqItem.qty] },
+          },
+          { $inc: { reserved: reqItem.qty } },
+          { new: true }
+        );
+        if (!inv) {
+          return next(Errors.conflict(`${prod.name} just went out of stock`));
+        }
+
+        const lineTotal = prod.sellingPrice * reqItem.qty;
+        itemTotal += lineTotal;
+        mrpTotal += prod.mrp * reqItem.qty;
+        gstTotal += Math.round((lineTotal * prod.gstPercent) / (100 + prod.gstPercent));
+        orderItems.push({
+          productId: prod._id,
+          sku: prod.sku,
+          name: prod.name,
+          packSize: prod.packSize,
+          qty: reqItem.qty,
+          mrp: prod.mrp,
+          unitPrice: prod.sellingPrice,
+          gstPercent: prod.gstPercent,
+          status: 'pending' as const,
+        });
+      }
+
+      if (itemTotal < store.minOrderValue) {
+        return next(Errors.badRequest(`Minimum order value is ₹${store.minOrderValue}`));
+      }
+
+      let couponDiscount = 0;
+      if (req.body.couponCode) {
+        const coupon = await Coupon.findOne({
+          code: req.body.couponCode.toUpperCase(),
+          isActive: true,
+        });
+        if (coupon && itemTotal >= coupon.minCartValue) {
+          if (coupon.type === 'flat') couponDiscount = coupon.value;
+          else if (coupon.type === 'percent') {
+            const raw = Math.round((itemTotal * coupon.value) / 100);
+            couponDiscount = coupon.maxDiscount > 0 ? Math.min(raw, coupon.maxDiscount) : raw;
+          }
+          coupon.usedCount += 1;
+          await coupon.save();
+        }
+      }
+
+      const deliveryFee = itemTotal >= store.freeDeliveryThreshold ? 0 : store.deliveryFee;
+      const handlingFee = 5;
+      const rawTotal = Math.max(
+        0,
+        Math.round(itemTotal - couponDiscount + deliveryFee + handlingFee + req.body.tip)
+      );
+
+      if (req.body.paymentMode === 'cod' && rawTotal > 2000) {
+        return next(Errors.badRequest('Cash on delivery is limited to ₹2,000'));
+      }
+
+      let walletUsed = 0;
+      if (req.body.useWallet && customer.walletBalance > 0) {
+        walletUsed = Math.min(customer.walletBalance, rawTotal);
+        customer.walletBalance -= walletUsed;
+        customer.walletHistory.push({
+          amount: walletUsed,
+          type: 'debit',
+          reason: 'Order checkout',
+          actor: 'customer',
+          at: new Date(),
+        });
+        await customer.save();
+      }
+
+      const grandTotal = rawTotal;
+      const orderNumber = `FS-${Date.now().toString().slice(-8)}`;
+      const etaMins =
+        (store.packingTimeTargetMins || 3) +
+        9 +
+        (store.status === 'busy' ? store.busyExtraMins || 10 : 0);
+
+      const order = await Order.create({
+        orderNumber,
+        customerId: customer._id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        storeId: store._id,
+        deliveryAddress: req.body.deliveryAddress,
+        items: orderItems,
+        bill: {
+          itemTotal,
+          discount: Math.max(0, mrpTotal - itemTotal),
+          couponDiscount,
+          deliveryFee,
+          handlingFee,
+          surgeFee: 0,
+          gstTotal,
+          tip: req.body.tip,
+          walletUsed,
+          grandTotal,
+        },
+        couponCode: req.body.couponCode,
+        instructions: req.body.instructions,
+        leaveAtDoor: req.body.leaveAtDoor,
+        paymentMode: req.body.paymentMode,
+        paymentStatus: req.body.paymentMode === 'cod' ? 'pending' : 'paid',
+        status: 'placed',
+        handoverCode: Math.floor(1000 + Math.random() * 9000).toString(),
+        deliveryOtp: Math.floor(1000 + Math.random() * 9000).toString(),
+        etaAt: new Date(Date.now() + etaMins * 60 * 1000),
+        timeline: [{ status: 'placed', actor: 'customer', at: new Date() }],
+        idempotencyKey:
+          typeof req.headers['idempotency-key'] === 'string'
+            ? req.headers['idempotency-key']
+            : undefined,
+      });
+
+      getIO()?.to('admin').emit('order:created', { orderId: order.id, orderNumber });
+      getIO()?.to(`store:${store.id}`).emit('order:new', { order });
+
+      res.status(201).json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/orders', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const items = await Order.find({ customerId: req.customer!.id })
+      .populate('storeId', 'name code city address')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/orders/:id', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id })
+      .populate('storeId', 'name code city address')
+      .populate('riderId', 'name phone rating vehicleNumber location')
+      .lean();
+    if (!order) return next(Errors.notFound('Order'));
+    res.json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/orders/:id/cancel', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
+    if (!order) return next(Errors.notFound('Order'));
+
+    // Cancel allowed only until packed (PRD 12.11 & T-CU-07)
+    if (!['placed', 'accepted_by_store', 'packing'].includes(order.status)) {
+      return next(Errors.badRequest('Order is already packed and cannot be cancelled'));
+    }
+
+    order.status = 'cancelled_by_customer';
+    order.timeline.push({
+      status: 'cancelled_by_customer',
+      actor: 'customer',
+      reason: req.body.reason || 'Cancelled by customer',
+      at: new Date(),
+    });
+    await order.save();
+
+    // Release reserved stock
+    for (const item of order.items) {
+      await InventoryItem.updateOne(
+        { storeId: order.storeId, productId: item.productId },
+        { $inc: { reserved: -item.qty } }
+      );
+    }
+
+    getIO()?.to(`order:${order.id}`).emit('order:status', { status: order.status });
+    res.json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/orders/:id/rate', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
+    if (!order) return next(Errors.notFound('Order'));
+    if (order.status !== 'delivered') {
+      return next(Errors.badRequest('Only delivered orders can be rated'));
+    }
+    if (order.deliveredAt && Date.now() - order.deliveredAt.getTime() > 48 * 60 * 60 * 1000) {
+      return next(Errors.badRequest('Rating window (48 hours) has expired'));
+    }
+
+    order.rating = {
+      deliveryStars: Number(req.body.deliveryStars) || 5,
+      itemStars: Number(req.body.itemStars) || 5,
+      tags: Array.isArray(req.body.tags) ? req.body.tags : [],
+      comment: req.body.comment,
+      ratedAt: new Date(),
+    };
+    await order.save();
+    res.json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/orders/:id/issue', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
+    if (!order) return next(Errors.notFound('Order'));
+
+    const ticket = await SupportTicket.create({
+      ticketNumber: `TKT-${Date.now().toString().slice(-6)}`,
+      customerId: req.customer!.id,
+      customerName: req.customer!.name,
+      customerPhone: req.customer!.phone,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      category: req.body.category || 'missing_item',
+      priority: 'high',
+      channel: 'chat',
+      status: 'open',
+      slaDueAt: new Date(Date.now() + 5 * 60 * 1000),
+      messages: [
+        {
+          sender: req.customer!.name,
+          text: req.body.description || 'Reported an issue with the order',
+          at: new Date(),
+        },
+      ],
+    });
+
+    const refund = await Refund.create({
+      refundNumber: `RFD-${Date.now().toString().slice(-6)}`,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      customerId: req.customer!.id,
+      customerName: req.customer!.name,
+      customerPhone: req.customer!.phone,
+      storeId: order.storeId,
+      amount: Math.min(order.bill.grandTotal, Number(req.body.amount) || order.bill.grandTotal),
+      type: 'partial',
+      reason: req.body.category || 'missing_item',
+      reasonNote: req.body.description,
+      destination: 'original_method',
+      status: 'requested',
+      requestedBy: 'customer',
+      ticketId: ticket._id,
+    });
+
+    res.status(201).json({ ticket, refund });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/notify-me', async (req, res) => {
+  res.json({ subscribed: true, message: "We'll notify you as soon as this is available!" });
+});
+
+export default router;

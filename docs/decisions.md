@@ -1,0 +1,30 @@
+# FirstStore — Architecture & Product Decisions
+
+This document records sensible defaults and clarifications made where the PRD leaves an item open or marked *Assumption*.
+
+## 1. Technology Stack (Team Mandate)
+- **Frontend:** Next.js 15 (App Router, TypeScript, Tailwind CSS) across four separate apps:
+  - `apps/admin` (port 3000) — Head-Office Admin Panel
+  - `apps/customer` (port 3001) — Mobile-first Customer Web / PWA
+  - `apps/partner` (port 3002) — Partner Store Dashboard & Picker Web App
+  - `apps/rider` (port 3003) — Mobile-first Rider Web / PWA
+- **Backend:** Node.js + Express.js + Socket.IO (`apps/api`, port 5000), versioned REST API under `/v1`.
+- **Database:** MongoDB (Mongoose ODM) with `2dsphere` geospatial indexes for store serviceability, nearest-store selection, and rider matching (adapting the PRD Section 15.1 PostgreSQL/PostGIS assumption to the mandated MongoDB stack).
+
+## 2. Design System
+- **Primary Brand Colour Palette (from Brand Swatch):**
+  - Espresso Dark: `#3E362E` (primary dark surface, sidebar, headings, high-contrast buttons)
+  - Caramel Bronze (Primary): `#865D36` (primary CTAs, active tabs, badges, highlights)
+  - Warm Taupe: `#93785B` (secondary accents, muted labels, borders)
+  - Latte Sand: `#AC8968` (soft accent pills, secondary highlights)
+  - Warm Cream Canvas: `#FAF7F4` (page background) & `#FFFFFF` (elevated cards)
+- **Spacing & Geometry:** 8-point spacing scale, rounded cards (`rounded-xl` / `rounded-2xl`), clean tabular data grids, and consistent status badges.
+- **Locale & Formatting:** IST (`Asia/Kolkata`), `DD MMM YYYY`, 12-hour clock, and `₹` with Indian digit grouping (`en-IN`).
+
+## 3. PRD Assumptions Adopted as Defaults (Phase 1)
+- **Refund Approval Limits (PRD 11.10):** Support up to `₹300`, Operations up to `₹1,000`, Finance above `₹1,000` (Super Admin can approve any amount).
+- **Settlement Cycle (PRD 11.14):** Weekly settlement batches. Franchise payout = gross sales − platform fee − refunds − penalties/adjustments + incentives.
+- **COD Cap (PRD 12.10):** `₹2,000` maximum order value for Cash on Delivery; Rider daily cash held limit `₹5,000` (PRD 18.6).
+- **Fee & Pricing Rules (PRD 17.5):** Minimum order value `₹99`, delivery fee `₹25` below `₹199` (free at/above `₹199`), handling fee `₹5` flat.
+- **Store Go-Live Checklist (PRD 16.4):** Minimum 1,000 active SKUs in production; seeded pilot stores start active with 300+ catalogue SKUs for development/QA.
+- **2-Step Verification (PRD 11.3):** Mandatory 6-digit OTP step after email/password sign-in. In `development` mode, `devOtp` (`123456`) is returned by `/v1/auth/login` for local testing; in `production`, OTP is dispatched via SMS/authenticator.

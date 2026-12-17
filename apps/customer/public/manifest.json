@@ -1,0 +1,10 @@
+{
+  "name": "FirstStore — 10-15 Min Grocery Delivery",
+  "short_name": "FirstStore",
+  "description": "Franchise-driven quick-commerce platform delivering groceries & essentials in 10-15 minutes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF7F4",
+  "theme_color": "#865D36",
+  "orientation": "portrait"
+}

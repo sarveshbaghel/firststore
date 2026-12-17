@@ -1,0 +1,181 @@
+'use client';
+
+import React, { useEffect, useState, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { SlidersHorizontal } from 'lucide-react';
+import { API_BASE, useCustomer } from '@/lib/customer-context';
+import { CustomerShell } from '@/components/CustomerShell';
+import { CustomerProduct, ProductCard } from '@/components/ProductCard';
+
+interface CategoryItem {
+  _id: string;
+  name: string;
+  nameHi?: string;
+}
+
+function CategoriesContent() {
+  const searchParams = useSearchParams();
+  const initialCatId = searchParams.get('id') || '';
+  const { lang, store } = useCustomer();
+
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [selectedCat, setSelectedCat] = useState(initialCatId);
+  const [products, setProducts] = useState<CustomerProduct[]>([]);
+  const [sort, setSort] = useState('relevance');
+  const [vegOnly, setVegOnly] = useState(false);
+  const [inOffer, setInOffer] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/catalogue/categories`)
+      .then((r) => r.json())
+      .then((d) => {
+        const cats = (d.items || []).filter((c: CategoryItem & { isActive: boolean }) => c.isActive);
+        setCategories(cats);
+        if (!selectedCat && cats.length > 0) {
+          setSelectedCat(cats[0]._id);
+        }
+      });
+  }, [selectedCat]);
+
+  const loadProducts = useCallback(
+    async (pageNum: number, append: boolean) => {
+      if (!selectedCat) return;
+      setLoading(true);
+      try {
+        const params = new URLSearchParams({
+          categoryId: selectedCat,
+          sort,
+          page: String(pageNum),
+        });
+        if (store?.id) params.set('storeId', store.id);
+        if (vegOnly) params.set('vegOnly', 'true');
+        if (inOffer) params.set('inOffer', 'true');
+
+        const res = await fetch(`${API_BASE}/customer/products?${params.toString()}`);
+        const data = await res.json();
+        setProducts((prev) => (append ? [...prev, ...(data.items || [])] : data.items || []));
+        setHasMore(Boolean(data.hasMore));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [selectedCat, sort, vegOnly, inOffer, store?.id]
+  );
+
+  useEffect(() => {
+    setPage(1);
+    loadProducts(1, false);
+  }, [loadProducts]);
+
+  return (
+    <CustomerShell>
+      <div className="bg-surface rounded-2xl border border-border overflow-hidden flex min-h-[680px]">
+        {/* Left Category Rail */}
+        <aside className="w-64 border-r border-border shrink-0 bg-surface">
+          <div className="px-4 py-3.5 border-b border-border font-bold text-sm text-text-primary">
+            All Categories
+          </div>
+          <div className="divide-y divide-border/50">
+            {categories.map((c) => (
+              <button
+                key={c._id}
+                onClick={() => setSelectedCat(c._id)}
+                className={`w-full text-left px-4 py-3 text-sm font-medium border-l-4 transition-colors ${
+                  selectedCat === c._id
+                    ? 'border-primary bg-brand-50 text-primary font-bold'
+                    : 'border-transparent text-text-primary hover:bg-background'
+                }`}
+              >
+                {lang === 'hi' && c.nameHi ? c.nameHi : c.name}
+              </button>
+            ))}
+          </div>
+        </aside>
+
+        {/* Right Product Grid */}
+        <div className="flex-1 p-6 bg-background/40">
+          <div className="flex items-center justify-between gap-4 mb-5">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setVegOnly((v) => !v)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border ${
+                  vegOnly
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-surface border-border text-text-primary'
+                }`}
+              >
+                Veg Only
+              </button>
+              <button
+                onClick={() => setInOffer((v) => !v)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border ${
+                  inOffer
+                    ? 'bg-primary text-white border-primary'
+                    : 'bg-surface border-border text-text-primary'
+                }`}
+              >
+                In Offer
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <SlidersHorizontal className="w-4 h-4 text-primary" />
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                className="border border-border rounded-lg px-3 py-1.5 bg-surface text-text-primary font-medium"
+              >
+                <option value="relevance">Relevance</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+              </select>
+            </div>
+          </div>
+
+          {loading && products.length === 0 ? (
+            <div className="grid grid-cols-4 gap-4">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div key={i} className="h-60 rounded-2xl bg-border/60 animate-pulse" />
+              ))}
+            </div>
+          ) : products.length === 0 ? (
+            <div className="p-12 text-center text-sm text-text-secondary bg-surface rounded-2xl border border-border">
+              No products match these filters.
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-4 xl:grid-cols-5 gap-4">
+                {products.map((p) => (
+                  <ProductCard key={p._id} product={p} />
+                ))}
+              </div>
+              {hasMore && (
+                <button
+                  onClick={() => {
+                    const next = page + 1;
+                    setPage(next);
+                    loadProducts(next, true);
+                  }}
+                  className="mt-6 px-6 py-2.5 rounded-xl border border-border text-text-primary text-xs font-bold bg-surface hover:border-primary"
+                >
+                  Load More
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </CustomerShell>
+  );
+}
+
+export default function CategoriesPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm text-text-secondary">Loading categories...</div>}>
+      <CategoriesContent />
+    </Suspense>
+  );
+}

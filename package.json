@@ -1,0 +1,30 @@
+{
+  "name": "firststore-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FirstStore — Franchise-driven quick-commerce platform (Next.js + Express.js + MongoDB)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs core",
+    "dev:all": "node scripts/dev.mjs all",
+    "dev:api": "npm --workspace=@firststore/api run dev",
+    "dev:admin": "npm --workspace=@firststore/admin run dev",
+    "dev:customer": "npm --workspace=@firststore/customer run dev",
+    "dev:partner": "npm --workspace=@firststore/partner run dev",
+    "dev:rider": "npm --workspace=@firststore/rider run dev",
+    "build": "npm --workspace=@firststore/shared run build && npm --workspace=@firststore/api run build && npm --workspace=@firststore/admin run build && npm --workspace=@firststore/customer run build && npm --workspace=@firststore/partner run build && npm --workspace=@firststore/rider run build",
+    "build:shared": "npm --workspace=@firststore/shared run build",
+    "build:api": "npm --workspace=@firststore/api run build",
+    "build:admin": "npm --workspace=@firststore/admin run build",
+    "test:api": "npm --workspace=@firststore/api run test",
+    "seed": "npm --workspace=@firststore/api run seed",
+    "typecheck": "npm --workspaces --if-present run typecheck"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

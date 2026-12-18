@@ -1,4 +1,0 @@
-{
-  "installCommand": "cd ../.. && npm install",
-  "buildCommand": "cd ../.. && npm run build:shared && npm --workspace=@firststore/admin run build"
-}

@@ -183,14 +183,14 @@ async function seed() {
           unit: j % 2 === 0 ? 'g' : 'pack',
           mrp,
           sellingPrice,
-          gstPercent: [0, 5, 12, 18][skuCounter % 4],
+          gstPercent: ([0, 5, 12, 18] as const)[skuCounter % 4],
           images: [img],
           isFood: true,
-          vegFlag: 'veg',
+          vegFlag: 'veg' as const,
           shelfLifeDays: 30,
-          returnPolicy: 'replace_only',
+          returnPolicy: 'replace_only' as const,
           maxQuantityPerOrder: 5,
-          status: 'active',
+          status: 'active' as const,
           version: 1,
         });
         skuCounter++;

@@ -43,6 +43,10 @@ export function createApp() {
     );
   }
 
+  app.get('/', (_req, res) => {
+    res.json({ status: 'ok', service: 'firststore-api', health: '/health' });
+  });
+
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', service: 'firststore-api', timestamp: new Date().toISOString() });
   });

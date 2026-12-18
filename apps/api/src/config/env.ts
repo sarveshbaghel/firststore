@@ -19,4 +19,6 @@ const envSchema = z.object({
 });
 
 export const env = envSchema.parse(process.env);
-export const corsOrigins = env.CORS_ORIGINS.split(',').map((origin) => origin.trim());
+export const corsOrigins = env.CORS_ORIGINS.split(',').map((origin) =>
+  origin.trim().replace(/\/+$/, '')
+);

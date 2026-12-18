@@ -13,12 +13,14 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(16).default('dev-firststore-refresh-secret-key-32ch'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('7d'),
+  ALLOW_DEV_OTP: z.string().optional(),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003'),
 });
 
 export const env = envSchema.parse(process.env);
+export const allowDevOtp = env.NODE_ENV !== 'production' || env.ALLOW_DEV_OTP === 'true';
 export const corsOrigins = env.CORS_ORIGINS.split(',').map((origin) =>
   origin.trim().replace(/\/+$/, '')
 );

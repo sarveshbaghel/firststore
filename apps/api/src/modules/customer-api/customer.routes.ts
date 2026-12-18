@@ -10,7 +10,7 @@ import { Banner, Coupon } from '../../models/Promotion';
 import { Order } from '../../models/Order';
 import { Refund } from '../../models/Refund';
 import { SupportTicket } from '../../models/SupportTicket';
-import { env } from '../../config/env';
+import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
 import { requireCustomerAuth } from '../../middleware/auth';
@@ -44,10 +44,9 @@ router.post(
         );
       }
 
-      const otp =
-        env.NODE_ENV === 'production'
-          ? Math.floor(100000 + Math.random() * 900000).toString()
-          : '123456';
+      const otp = !allowDevOtp
+        ? Math.floor(100000 + Math.random() * 900000).toString()
+        : '123456';
 
       customer.pendingOtp = otp;
       customer.pendingOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -56,7 +55,7 @@ router.post(
       res.json({
         sent: true,
         expiresInSeconds: 300,
-        ...(env.NODE_ENV !== 'production' ? { devOtp: otp } : {}),
+        ...(allowDevOtp ? { devOtp: otp } : {}),
       });
     } catch (err) {
       next(err);

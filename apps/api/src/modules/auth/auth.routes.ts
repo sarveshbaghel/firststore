@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { adminPasswordSchema, emailSchema } from '@firststore/shared';
 import { AdminUser } from '../../models/AdminUser';
-import { env } from '../../config/env';
+import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
@@ -100,7 +100,7 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     user.lockUntil = undefined;
 
     // Generate 6-digit OTP for mandatory 2-step verification (PRD 11.3)
-    const otp = env.NODE_ENV === 'production'
+    const otp = !allowDevOtp
       ? Math.floor(100000 + Math.random() * 900000).toString()
       : '123456';
     user.pendingOtp = otp;
@@ -114,8 +114,8 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
     res.json({
       requiresTwoStep: true,
       challengeToken,
-      // Returned in non-production for local development & automated testing
-      ...(env.NODE_ENV !== 'production' ? { devOtp: otp } : {}),
+      // Returned when ALLOW_DEV_OTP=true or in non-production
+      ...(allowDevOtp ? { devOtp: otp } : {}),
     });
   } catch (err) {
     next(err);

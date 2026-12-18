@@ -127,13 +127,27 @@ export function CustomerProvider({ children }: { children: React.ReactNode }) {
       navigator.geolocation.getCurrentPosition(
         async (pos) => {
           const { latitude, longitude } = pos.coords;
-          await checkServiceability(
-            latitude,
-            longitude,
-            `Live GPS (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`
-          );
+          let label = `Live GPS (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`;
+          try {
+            const geoRes = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+            );
+            if (geoRes.ok) {
+              const geo = await geoRes.json();
+              const addr = geo.address || {};
+              const area =
+                addr.suburb || addr.neighbourhood || addr.road || addr.town || addr.village;
+              const city = addr.city || addr.state_district || addr.state;
+              if (area && city) label = `${area}, ${city}`;
+              else if (city || area) label = city || area;
+            }
+          } catch {
+            // Fallback to coordinates if reverse geocoding is unreachable
+          }
+
+          await checkServiceability(latitude, longitude, label);
           setLocating(false);
-          showToast('Live location updated');
+          showToast(`Location set: ${label}`);
           resolve(true);
         },
         (err) => {

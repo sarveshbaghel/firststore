@@ -46,6 +46,39 @@ const FALLBACK_PASTELS = [
   '#F0FDF4',
 ];
 
+const PROMO_CARDS = [
+  {
+    title: 'Pharmacy at your doorstep!',
+    subtitle: 'Cough syrups, pain relief sprays & more',
+    cta: 'Order Now',
+    href: '/categories?slug=personal-care',
+    bg: 'linear-gradient(135deg, #0D9488 0%, #14B8A6 100%)',
+    textColor: 'text-white',
+    btnClass: 'bg-white text-text-primary hover:bg-slate-100',
+    image: '/images/banners/promo-pharmacy.jpg',
+  },
+  {
+    title: 'Pet care supplies at your door',
+    subtitle: 'Food, treats, toys & more',
+    cta: 'Order Now',
+    href: '/categories?slug=pet-care-misc',
+    bg: 'linear-gradient(135deg, #FACC15 0%, #FDE047 100%)',
+    textColor: 'text-text-primary',
+    btnClass: 'bg-text-primary text-white hover:bg-slate-800',
+    image: '/images/banners/promo-petcare.jpg',
+  },
+  {
+    title: 'No time for a diaper run?',
+    subtitle: 'Get baby care essentials',
+    cta: 'Order Now',
+    href: '/categories?slug=baby-care',
+    bg: 'linear-gradient(135deg, #DBEAFE 0%, #EFF6FF 100%)',
+    textColor: 'text-text-primary',
+    btnClass: 'bg-text-primary text-white hover:bg-slate-800',
+    image: '/images/banners/promo-babycare.jpg',
+  },
+];
+
 export default function CustomerHomePage() {
   const { lang, t, store, serviceable, showToast } = useCustomer();
   const [banners, setBanners] = useState<BannerItem[]>([]);
@@ -55,12 +88,17 @@ export default function CustomerHomePage() {
   const [essentials, setEssentials] = useState<CustomerProduct[]>([]);
   const [bannerIdx, setBannerIdx] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadHome = React.useCallback(() => {
     const query = store?.id ? `?storeId=${store.id}` : '';
     setLoading(true);
+    setApiError(null);
     fetch(`${API_BASE}/customer/home${query}`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`API returned ${r.status}`);
+        return r.json();
+      })
       .then((d) => {
         setBanners(d.banners || []);
         setCategories(d.categories || []);
@@ -68,8 +106,17 @@ export default function CustomerHomePage() {
         setDeals(d.rails?.deals || []);
         setEssentials(d.rails?.essentials || []);
       })
+      .catch(() => {
+        setApiError(
+          'Unable to load store catalogue. Make sure the backend API (port 5000) is running and MongoDB Atlas is reachable.'
+        );
+      })
       .finally(() => setLoading(false));
   }, [store?.id]);
+
+  useEffect(() => {
+    loadHome();
+  }, [loadHome]);
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -104,22 +151,22 @@ export default function CustomerHomePage() {
         </div>
       ) : (
         <div className="space-y-10">
-          {/* Desktop Hero Banner (340px tall, strong gradient, accent CTA on left, visual on right) */}
+          {/* Desktop Hero Banner */}
           <section
             style={{
               background: 'linear-gradient(135deg, #165B39 0%, #1F7A4D 60%, #2C9662 100%)',
             }}
-            className="rounded-3xl min-h-[340px] px-12 py-10 text-white shadow-md flex items-center justify-between gap-10 relative overflow-hidden"
+            className="rounded-3xl min-h-[320px] px-12 py-8 text-white shadow-md flex items-center justify-between gap-8 relative overflow-hidden"
           >
-            <div className="max-w-xl space-y-4 z-10">
+            <div className="max-w-lg space-y-4 z-10">
               <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-xs font-bold uppercase tracking-wider">
                 FirstStore Special · {store?.etaMins ?? 12} Min Delivery
               </span>
               <h1 className="text-4xl font-extrabold leading-tight text-white">
-                {activeBanner?.title || 'Fresh Groceries & Daily Essentials in 12 Minutes'}
+                {activeBanner?.title || 'Stock up on daily essentials'}
               </h1>
               <p className="text-base text-emerald-50">
-                Delivered straight from your neighbourhood FirstStore partner at fair everyday prices.
+                Get farm-fresh goodness &amp; a range of fruits, vegetables, dairy, eggs &amp; more.
               </p>
               <div className="pt-2 flex items-center gap-4">
                 <Link
@@ -128,14 +175,14 @@ export default function CustomerHomePage() {
                       ? `/categories?slug=${activeBanner.linkTarget}`
                       : '/categories'
                   }
-                  className="inline-flex items-center gap-2 px-6 py-3.5 rounded-xl bg-accent hover:bg-amber-400 text-text-primary font-extrabold text-sm shadow-md transition-colors"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-slate-100 text-text-primary font-extrabold text-sm shadow-md transition-colors"
                 >
                   <span>Shop Now</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
               {banners.length > 1 && (
-                <div className="flex gap-2 pt-3">
+                <div className="flex gap-2 pt-2">
                   {banners.map((_, idx) => (
                     <button
                       key={idx}
@@ -150,28 +197,58 @@ export default function CustomerHomePage() {
               )}
             </div>
 
-            {/* Right Visual Showcase */}
-            <div className="grid grid-cols-2 gap-4 shrink-0 z-10">
-              {[
-                { emoji: '🥛', label: 'Fresh Dairy', bg: 'bg-amber-100' },
-                { emoji: '🥦', label: 'Farm Produce', bg: 'bg-emerald-100' },
-                { emoji: '🥐', label: 'Hot Bakery', bg: 'bg-orange-100' },
-                { emoji: '☕', label: 'Tea & Snacks', bg: 'bg-sky-100' },
-              ].map((card) => (
-                <div
-                  key={card.label}
-                  className="w-36 h-28 rounded-2xl bg-white/95 text-text-primary p-4 flex flex-col items-center justify-center shadow-lg"
-                >
-                  <span className={`w-12 h-12 rounded-xl ${card.bg} flex items-center justify-center text-2xl mb-2`}>
-                    {card.emoji}
-                  </span>
-                  <span className="text-xs font-bold text-text-primary">{card.label}</span>
-                </div>
-              ))}
+            <div className="w-[460px] h-[260px] rounded-2xl overflow-hidden shadow-lg shrink-0 bg-white/10">
+              <img
+                src="/images/banners/hero-essentials.jpg"
+                alt="Fresh groceries and daily essentials"
+                className="w-full h-full object-cover"
+              />
             </div>
           </section>
 
-          {/* Category Grid: 8 to 10 per row with soft pastel tiles */}
+          {/* 3 Promo Offer Banner Cards */}
+          <section className="grid grid-cols-3 gap-5">
+            {PROMO_CARDS.map((card) => (
+              <Link
+                key={card.title}
+                href={card.href}
+                style={{ background: card.bg }}
+                className={`rounded-2xl p-6 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden min-h-[175px] ${card.textColor}`}
+              >
+                <div className="space-y-2 z-10 max-w-[58%]">
+                  <h2 className="text-xl font-extrabold leading-snug">{card.title}</h2>
+                  <p className="text-xs opacity-90">{card.subtitle}</p>
+                  <div className="pt-2">
+                    <span
+                      className={`inline-block px-4 py-2 rounded-lg text-xs font-bold shadow-sm ${card.btnClass}`}
+                    >
+                      {card.cta}
+                    </span>
+                  </div>
+                </div>
+                <div className="w-36 h-32 rounded-xl overflow-hidden shrink-0 shadow-sm bg-white/30">
+                  <img
+                    src={card.image}
+                    alt={card.title}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </Link>
+            ))}
+          </section>
+
+          {/* Category Grid: 8 to 10 per row with studio product images */}
+          {apiError && (
+            <div className="p-6 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-4">
+              <p className="text-sm font-medium text-rose-800">{apiError}</p>
+              <button
+                onClick={loadHome}
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {categories.length > 0 && (
             <section>
               <div className="flex items-center justify-between mb-5">
@@ -197,11 +274,13 @@ export default function CustomerHomePage() {
                     >
                       <div
                         style={{ backgroundColor: visual.bg }}
-                        className="w-full aspect-square rounded-2xl border border-border/70 flex items-center justify-center text-4xl shadow-sm group-hover:-translate-y-1 group-hover:shadow-md transition-all"
+                        className="w-full aspect-square rounded-2xl border border-border/70 p-2 flex items-center justify-center shadow-sm group-hover:-translate-y-1 group-hover:shadow-md transition-all overflow-hidden"
                       >
-                        <span role="img" aria-label={cat.name}>
-                          {visual.emoji}
-                        </span>
+                        <img
+                          src={`/images/products/${cat.slug}.jpg`}
+                          alt={cat.name}
+                          className="w-full h-full object-cover rounded-xl"
+                        />
                       </div>
                       <span className="text-xs font-semibold text-text-primary mt-2 line-clamp-2 leading-snug group-hover:text-primary">
                         {lang === 'hi' && cat.nameHi ? cat.nameHi : cat.name}

@@ -27,18 +27,31 @@ function CategoriesContent() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [catError, setCatError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadCategories = useCallback(() => {
+    setCatError(null);
     fetch(`${API_BASE}/catalogue/categories`)
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load categories');
+        return r.json();
+      })
       .then((d) => {
         const cats = (d.items || []).filter((c: CategoryItem & { isActive: boolean }) => c.isActive);
         setCategories(cats);
         if (!selectedCat && cats.length > 0) {
           setSelectedCat(cats[0]._id);
         }
+      })
+      .catch(() => {
+        setCatError('Unable to reach backend API (port 5000).');
+        setLoading(false);
       });
   }, [selectedCat]);
+
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
 
   const loadProducts = useCallback(
     async (pageNum: number, append: boolean) => {
@@ -135,7 +148,17 @@ function CategoriesContent() {
             </div>
           </div>
 
-          {loading && products.length === 0 ? (
+          {catError ? (
+            <div className="p-8 text-center bg-surface rounded-2xl border border-rose-200 space-y-3">
+              <p className="text-sm text-rose-700 font-medium">{catError}</p>
+              <button
+                onClick={loadCategories}
+                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold"
+              >
+                Retry
+              </button>
+            </div>
+          ) : loading && products.length === 0 ? (
             <div className="grid grid-cols-4 gap-4">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                 <div key={i} className="h-60 rounded-2xl bg-border/60 animate-pulse" />

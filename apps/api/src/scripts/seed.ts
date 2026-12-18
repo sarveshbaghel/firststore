@@ -145,7 +145,7 @@ async function seed() {
         slug: c.slug,
         level: 1,
         sortOrder: i + 1,
-        iconUrl: makeProductSvg(c.name, c.color),
+        iconUrl: `/images/products/${c.slug}.jpg`,
         isActive: true,
       },
       { upsert: true, new: true }
@@ -153,9 +153,8 @@ async function seed() {
     categories.push({ doc: cat, spec: c });
   }
 
-  const existingProductCount = await Product.countDocuments();
   let allProducts = await Product.find().lean();
-  if (existingProductCount < 300) {
+  {
     const bulkProducts = [];
     let skuCounter = 1;
     for (const { doc: catDoc, spec } of categories) {
@@ -165,7 +164,7 @@ async function seed() {
         const mrp = 25 + ((skuCounter * 17) % 380);
         const sellingPrice = j % 3 === 0 ? Math.max(15, Math.round(mrp * 0.9)) : mrp;
         const sku = `FS-${String(skuCounter).padStart(4, '0')}`;
-        const img = makeProductSvg(itemName, spec.color);
+        const img = `/images/products/${spec.slug}.jpg`;
         bulkProducts.push({
           sku,
           barcode: `8901000${String(skuCounter).padStart(6, '0')}`,
@@ -197,9 +196,16 @@ async function seed() {
         skuCounter++;
       }
     }
-    await Product.deleteMany({});
-    const insertedProducts = await Product.insertMany(bulkProducts);
-    allProducts = insertedProducts.map((p) => p.toObject()) as typeof allProducts;
+    await Product.bulkWrite(
+      bulkProducts.map((p) => ({
+        updateOne: {
+          filter: { sku: p.sku },
+          update: { $set: p },
+          upsert: true,
+        },
+      }))
+    );
+    allProducts = await Product.find().lean();
   }
 
   // Inventory for all 8 stores

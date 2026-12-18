@@ -7,17 +7,41 @@ import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { API_BASE, useCustomer } from '@/lib/customer-context';
 import { CustomerShell } from '@/components/CustomerShell';
 
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window !== 'undefined' && window.Razorpay) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export default function CheckoutPage() {
   const router = useRouter();
   const { cart, store, customer, token, clearCart, isOnline } = useCustomer();
 
-  const [paymentMode, setPaymentMode] = useState<'upi' | 'card' | 'netbanking' | 'wallet' | 'cod'>('upi');
+  const [paymentMode, setPaymentMode] = useState<'upi' | 'card' | 'netbanking' | 'wallet' | 'cod'>(
+    'upi'
+  );
   const [useWallet, setUseWallet] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [placedOrderId, setPlacedOrderId] = useState<string | null>(null);
   const [placedOrderNum, setPlacedOrderNum] = useState<string | null>(null);
-  const [idempotencyKey] = useState(() => `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const [idempotencyKey] = useState(
+    () => `ORD-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
 
   useEffect(() => {
     if (!token) {
@@ -38,45 +62,117 @@ export default function CheckoutPage() {
     lng: 75.8189,
   };
 
+  const itemTotal = cart.reduce((s, i) => s + i.sellingPrice * i.qty, 0);
+  const deliveryFee =
+    itemTotal >= (store?.freeDeliveryThreshold ?? 199) ? 0 : (store?.deliveryFee ?? 25);
+  const handlingFee = itemTotal > 0 ? 5 : 0;
+  const grandTotal = Math.max(0, Math.round(itemTotal + deliveryFee + handlingFee + (Number(meta.tip) || 0)));
+
+  async function finalizeOrder(razorpayPayment?: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }) {
+    const res = await fetch(`${API_BASE}/customer/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({
+        storeId: store?.id,
+        deliveryAddress: {
+          house: addr.house,
+          street: addr.street,
+          city: addr.city,
+          lat: addr.lat,
+          lng: addr.lng,
+        },
+        items: cart.map((c) => ({ productId: c.productId, qty: c.qty })),
+        paymentMode,
+        couponCode: meta.couponCode || undefined,
+        useWallet,
+        instructions: meta.instructions || undefined,
+        leaveAtDoor: Boolean(meta.leaveAtDoor),
+        tip: Number(meta.tip) || 0,
+        razorpayPayment,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Order creation failed');
+
+    clearCart();
+    setPlacedOrderId(data.order._id);
+    setPlacedOrderNum(data.order.orderNumber);
+  }
+
   async function handlePay() {
     if (processing || !isOnline || !store?.id) return;
     setProcessing(true);
     setError(null);
+
     try {
-      const res = await fetch(`${API_BASE}/customer/orders`, {
+      if (paymentMode === 'cod') {
+        await finalizeOrder();
+        setProcessing(false);
+        return;
+      }
+
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        throw new Error('Unable to load Razorpay checkout. Please try again or use COD.');
+      }
+
+      const rzpRes = await fetch(`${API_BASE}/customer/payments/razorpay-order`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
-          'Idempotency-Key': idempotencyKey,
         },
-        body: JSON.stringify({
-          storeId: store.id,
-          deliveryAddress: {
-            house: addr.house,
-            street: addr.street,
-            city: addr.city,
-            lat: addr.lat,
-            lng: addr.lng,
-          },
-          items: cart.map((c) => ({ productId: c.productId, qty: c.qty })),
-          paymentMode,
-          couponCode: meta.couponCode || undefined,
-          useWallet,
-          instructions: meta.instructions || undefined,
-          leaveAtDoor: Boolean(meta.leaveAtDoor),
-          tip: Number(meta.tip) || 0,
-        }),
+        body: JSON.stringify({ amount: grandTotal }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Payment failed');
+      const rzpData = await rzpRes.json();
+      if (!rzpRes.ok) {
+        throw new Error(rzpData.message || 'Unable to initiate payment');
+      }
 
-      clearCart();
-      setPlacedOrderId(data.order._id);
-      setPlacedOrderNum(data.order.orderNumber);
+      const rzp = new window.Razorpay({
+        key: rzpData.keyId,
+        amount: rzpData.amount,
+        currency: rzpData.currency,
+        name: 'FirstStore',
+        description: '10–15 Min Grocery Delivery',
+        order_id: rzpData.orderId,
+        prefill: {
+          name: customer?.name || '',
+          contact: customer?.phone ? `+91${customer.phone}` : '',
+          email: customer?.email || '',
+        },
+        theme: { color: '#1F7A4D' },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            await finalizeOrder(response);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : 'Order confirmation failed');
+          } finally {
+            setProcessing(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setProcessing(false);
+            setError('Payment cancelled. You can retry or switch to Cash on Delivery.');
+          },
+        },
+      });
+      rzp.open();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment failed');
-    } finally {
       setProcessing(false);
     }
   }
@@ -84,17 +180,17 @@ export default function CheckoutPage() {
   if (placedOrderId) {
     return (
       <CustomerShell hideCartBar>
-        <div className="p-8 text-center space-y-4 mt-10">
-          <div className="w-16 h-16 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center mx-auto">
+        <div className="max-w-md mx-auto bg-surface rounded-2xl border border-border p-8 text-center space-y-4 my-10 shadow-sm">
+          <div className="w-16 h-16 rounded-full bg-brand-50 text-primary flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-10 h-10" />
           </div>
-          <h1 className="text-2xl font-bold text-brand-900">Order Placed!</h1>
-          <p className="text-sm text-brand-600">
+          <h1 className="text-2xl font-bold text-text-primary">Order Placed!</h1>
+          <p className="text-sm text-text-secondary">
             Order <strong>{placedOrderNum}</strong> is arriving in {store?.etaMins ?? 12} minutes.
           </p>
           <button
             onClick={() => router.replace(`/orders/${placedOrderId}`)}
-            className="w-full py-3.5 rounded-xl bg-brand-600 text-white font-bold text-sm"
+            className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary-dark text-white font-bold text-sm"
           >
             Track Order Live
           </button>
@@ -103,30 +199,26 @@ export default function CheckoutPage() {
     );
   }
 
-  const approxTotal = cart.reduce((s, i) => s + i.sellingPrice * i.qty, 0) + (Number(meta.tip) || 0);
-
   return (
     <CustomerShell hideCartBar>
-      <header className="bg-white border-b border-brand-200 p-4 flex items-center gap-3">
-        <button onClick={() => router.back()} className="p-1.5 rounded-full hover:bg-brand-100">
-          <ArrowLeft className="w-5 h-5 text-brand-900" />
-        </button>
-        <h1 className="font-bold text-brand-900 text-base">Checkout & Payment</h1>
-      </header>
+      <div className="max-w-xl mx-auto space-y-4">
+        <div className="flex items-center gap-3">
+          <button onClick={() => router.back()} className="p-2 rounded-full hover:bg-border/50">
+            <ArrowLeft className="w-5 h-5 text-text-primary" />
+          </button>
+          <h1 className="font-bold text-text-primary text-xl">Checkout & Payment</h1>
+        </div>
 
-      <div className="p-4 space-y-4">
-        <div className="bg-white rounded-2xl border border-brand-200 p-4 text-xs">
-          <div className="font-bold text-brand-900 mb-1">Delivering to</div>
-          <div className="text-brand-600">
+        <div className="bg-surface rounded-2xl border border-border p-4 text-xs">
+          <div className="font-bold text-text-primary mb-1">Delivering to</div>
+          <div className="text-text-secondary">
             {addr.house}, {addr.street}, {addr.city}
           </div>
         </div>
 
         {(customer?.walletBalance ?? 0) > 0 && (
-          <label className="bg-white rounded-2xl border border-brand-200 p-4 flex items-center justify-between text-sm">
-            <span>
-              Use FirstStore Wallet ({formatINR(customer?.walletBalance ?? 0)})
-            </span>
+          <label className="bg-surface rounded-2xl border border-border p-4 flex items-center justify-between text-sm">
+            <span>Use FirstStore Wallet ({formatINR(customer?.walletBalance ?? 0)})</span>
             <input
               type="checkbox"
               checked={useWallet}
@@ -135,21 +227,21 @@ export default function CheckoutPage() {
           </label>
         )}
 
-        <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-2.5">
-          <div className="text-sm font-bold text-brand-900">Payment Method</div>
+        <div className="bg-surface rounded-2xl border border-border p-4 space-y-2.5">
+          <div className="text-sm font-bold text-text-primary">Payment Method</div>
           {[
-            { id: 'upi', label: 'UPI (GPay, PhonePe, Paytm) — Recommended' },
-            { id: 'card', label: 'Credit / Debit Card' },
-            { id: 'netbanking', label: 'Net Banking' },
-            { id: 'wallet', label: 'FirstStore Wallet' },
+            { id: 'upi', label: 'UPI (GPay, PhonePe, Paytm via Razorpay) — Recommended' },
+            { id: 'card', label: 'Credit / Debit Card (Razorpay)' },
+            { id: 'netbanking', label: 'Net Banking (Razorpay)' },
+            { id: 'wallet', label: 'Wallets (Razorpay)' },
             { id: 'cod', label: 'Cash on Delivery (Max ₹2,000 — Keep exact change)' },
           ].map((m) => (
             <label
               key={m.id}
               className={`flex items-center gap-3 p-3 rounded-xl border cursor-pointer text-xs font-medium ${
                 paymentMode === m.id
-                  ? 'border-brand-600 bg-brand-50 text-brand-900'
-                  : 'border-brand-200 text-brand-700'
+                  ? 'border-primary bg-brand-50 text-text-primary'
+                  : 'border-border text-text-secondary'
               }`}
             >
               <input
@@ -164,7 +256,7 @@ export default function CheckoutPage() {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
             {error}
           </div>
         )}
@@ -172,10 +264,14 @@ export default function CheckoutPage() {
         <button
           disabled={processing || !isOnline}
           onClick={handlePay}
-          className="w-full py-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-bold text-sm flex items-center justify-center gap-2"
+          className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm"
         >
           <ShieldCheck className="w-4 h-4" />
-          {processing ? 'Confirming your payment...' : `Pay ${formatINR(approxTotal)}+`}
+          {processing
+            ? 'Confirming your payment...'
+            : paymentMode === 'cod'
+              ? `Place COD Order · ${formatINR(grandTotal)}`
+              : `Pay with Razorpay · ${formatINR(grandTotal)}`}
         </button>
       </div>
     </CustomerShell>

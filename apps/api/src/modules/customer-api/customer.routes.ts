@@ -1,5 +1,7 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
+import Razorpay from 'razorpay';
 import { z } from 'zod';
 import { phoneSchema } from '@firststore/shared';
 import { Customer } from '../../models/Customer';
@@ -561,6 +563,41 @@ router.post('/cart/validate', async (req, res, next) => {
 });
 
 /**
+ * POST /v1/customer/payments/razorpay-order
+ * Creates a Razorpay order for prepaid checkout.
+ */
+router.post(
+  '/payments/razorpay-order',
+  requireCustomerAuth,
+  validate({ body: z.object({ amount: z.number().positive() }) }),
+  async (req, res, next) => {
+    try {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        return next(Errors.badRequest('Razorpay is not configured on the server'));
+      }
+      const razorpay = new Razorpay({
+        key_id: env.RAZORPAY_KEY_ID,
+        key_secret: env.RAZORPAY_KEY_SECRET,
+      });
+      const amountPaise = Math.round(req.body.amount * 100);
+      const rzpOrder = await razorpay.orders.create({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: `fs_${Date.now()}`,
+      });
+      res.json({
+        orderId: rzpOrder.id,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency,
+        keyId: env.RAZORPAY_KEY_ID,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
  * POST /v1/customer/orders
  * Authenticated idempotent checkout (PRD 12.10, 17.6, T-CU-05).
  */
@@ -586,10 +623,28 @@ router.post(
       instructions: z.string().optional(),
       leaveAtDoor: z.boolean().default(false),
       tip: z.number().min(0).default(0),
+      razorpayPayment: z
+        .object({
+          razorpay_order_id: z.string(),
+          razorpay_payment_id: z.string(),
+          razorpay_signature: z.string(),
+        })
+        .optional(),
     }),
   }),
   async (req, res, next) => {
     try {
+      if (req.body.razorpayPayment && env.RAZORPAY_KEY_SECRET) {
+        const { razorpay_order_id, razorpay_payment_id, razorpay_signature } =
+          req.body.razorpayPayment;
+        const expected = crypto
+          .createHmac('sha256', env.RAZORPAY_KEY_SECRET)
+          .update(`${razorpay_order_id}|${razorpay_payment_id}`)
+          .digest('hex');
+        if (expected !== razorpay_signature) {
+          return next(Errors.badRequest('Payment signature verification failed'));
+        }
+      }
       const customer = await Customer.findById(req.customer!.id);
       if (!customer) return next(Errors.notFound('Customer'));
       if (customer.isBlocked) return next(Errors.forbidden('Your account is blocked'));

@@ -130,7 +130,7 @@ export function CustomerProvider({ children }: { children: React.ReactNode }) {
           let label = `Live GPS (${latitude.toFixed(3)}, ${longitude.toFixed(3)})`;
           try {
             const geoRes = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&accept-language=en`
             );
             if (geoRes.ok) {
               const geo = await geoRes.json();

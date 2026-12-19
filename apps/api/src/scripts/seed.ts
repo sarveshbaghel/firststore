@@ -14,6 +14,7 @@ import { Refund } from '../models/Refund';
 import { SupportTicket } from '../models/SupportTicket';
 import { Settlement } from '../models/Settlement';
 import { CitySetting, AppConfig } from '../models/PlatformSettings';
+import { StaffUser } from '../models/StaffUser';
 
 function makeProductSvg(label: string, bgHex: string): string {
   const safe = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').slice(0, 18);
@@ -496,6 +497,33 @@ async function seed() {
       netPayable: 8130,
       status: 'draft',
     });
+  }
+
+  if (franchises.length > 0 && stores.length > 0) {
+    const pinHash = await bcrypt.hash('1234', 10);
+    const partnerSpecs = [
+      { name: 'Rajesh Sharma', phone: '9600000001', role: 'owner' as const },
+      { name: 'Neha Rathore', phone: '9600000002', role: 'store_manager' as const },
+      { name: 'Vikram Meena', phone: '9600000003', role: 'picker' as const },
+    ];
+    for (const p of partnerSpecs) {
+      await StaffUser.updateOne(
+        { phone: p.phone },
+        {
+          $setOnInsert: {
+            name: p.name,
+            phone: p.phone,
+            role: p.role,
+            franchiseId: franchises[0]._id,
+            storeIds: [stores[0]._id],
+            pinHash,
+            isActive: true,
+            onDuty: true,
+          },
+        },
+        { upsert: true }
+      );
+    }
   }
 
   console.log('Full Phase 1 seed complete!');

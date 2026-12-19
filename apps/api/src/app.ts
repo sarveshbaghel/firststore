@@ -22,12 +22,31 @@ import settingsRoutes from './modules/settings/settings.routes';
 import auditLogRoutes from './modules/audit-logs/auditLogs.routes';
 import userRoutes from './modules/users/users.routes';
 import customerAppRoutes from './modules/customer-api/customer.routes';
+import partnerAppRoutes from './modules/partner-api/partner.routes';
 
 export function createApp() {
   const app = express();
 
   app.use(helmet());
-  app.use(cors({ origin: corsOrigins, credentials: true }));
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const clean = origin.replace(/\/+$/, '');
+        if (corsOrigins.includes(clean)) return callback(null, true);
+        if (
+          env.NODE_ENV !== 'production' &&
+          /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(
+            clean
+          )
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by CORS`));
+      },
+      credentials: true,
+    })
+  );
   app.use(express.json({ limit: '5mb' }));
 
   if (env.NODE_ENV !== 'test') {
@@ -69,8 +88,9 @@ export function createApp() {
   app.use('/v1/audit-logs', auditLogRoutes);
   app.use('/v1/users', userRoutes);
 
-  // Customer App Routes
+  // Customer & Partner App Routes
   app.use('/v1/customer', customerAppRoutes);
+  app.use('/v1/partner', partnerAppRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ code: 'NOT_FOUND', message: 'Endpoint not found' });

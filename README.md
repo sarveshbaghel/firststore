@@ -68,3 +68,12 @@ Password for all admin accounts: `FirstStore@2026` | Dev 2-step OTP: `123456`
 
 ### Customer Web App (`http://localhost:3001`)
 - Any valid 10-digit Indian mobile number (e.g., `9800000001` through `9800000030`) with Dev OTP `123456`.
+
+### Partner Store Dashboard & Picker App (`http://localhost:3002/login`)
+Dev OTP: `123456` or 4-digit PIN: `1234` (assigned to Malviya Nagar Store, Jaipur)
+
+| Role | Name | Phone | PIN |
+| :--- | :--- | :--- | :--- |
+| Franchise Owner | Rajesh Sharma | `9600000001` | `1234` |
+| Store Manager | Neha Rathore | `9600000002` | `1234` |
+| Picker / Packer | Vikram Meena | `9600000003` | `1234` |

@@ -20,11 +20,22 @@ export interface AuthCustomer {
   type: 'customer';
 }
 
+export interface AuthPartner {
+  id: string;
+  phone: string;
+  name: string;
+  role: 'owner' | 'store_manager' | 'picker';
+  franchiseId: string;
+  storeIds: string[];
+  type: 'partner';
+}
+
 declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
       customer?: AuthCustomer;
+      partner?: AuthPartner;
     }
   }
 }
@@ -38,13 +49,32 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   const token = authHeader.slice(7);
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthUser & { type?: string };
-    if (payload.type === 'customer') {
+    if (payload.type === 'customer' || payload.type === 'partner') {
       return next(Errors.forbidden('Admin credentials required'));
     }
     req.user = payload;
     next();
   } catch {
     next(Errors.unauthorized('Session expired or invalid token'));
+  }
+}
+
+export function requirePartnerAuth(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return next(Errors.unauthorized('Please log in to continue'));
+  }
+
+  const token = authHeader.slice(7);
+  try {
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthPartner;
+    if (payload.type !== 'partner') {
+      return next(Errors.unauthorized('Partner session required'));
+    }
+    req.partner = payload;
+    next();
+  } catch {
+    next(Errors.unauthorized('Session expired. Please log in again'));
   }
 }
 

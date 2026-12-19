@@ -1,0 +1,639 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { phoneSchema } from '@firststore/shared';
+import { StaffUser } from '../../models/StaffUser';
+import { Store } from '../../models/Store';
+import { Order } from '../../models/Order';
+import { InventoryItem } from '../../models/InventoryItem';
+import { Settlement } from '../../models/Settlement';
+import { Refund } from '../../models/Refund';
+import { allowDevOtp, env } from '../../config/env';
+import { Errors } from '../../utils/errors';
+import { validate } from '../../middleware/validate';
+import { requirePartnerAuth } from '../../middleware/auth';
+import { recordAudit } from '../../utils/audit';
+import { getIO } from '../../realtime/socket';
+
+const router = Router();
+
+/**
+ * POST /v1/partner/auth/send-otp
+ */
+router.post(
+  '/auth/send-otp',
+  validate({ body: z.object({ phone: phoneSchema }) }),
+  async (req, res, next) => {
+    try {
+      const staff = await StaffUser.findOne({ phone: req.body.phone, isActive: true });
+      if (!staff) {
+        return next(Errors.notFound('No active partner or staff account found for this phone'));
+      }
+      const otp = !allowDevOtp
+        ? Math.floor(100000 + Math.random() * 900000).toString()
+        : '123456';
+      staff.pendingOtp = otp;
+      staff.pendingOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+      await staff.save();
+
+      res.json({ sent: true, ...(allowDevOtp ? { devOtp: otp } : {}) });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /v1/partner/auth/login
+ * Login via Phone + OTP OR Phone + 4-digit PIN (PRD 13.2).
+ */
+router.post(
+  '/auth/login',
+  validate({
+    body: z.object({
+      phone: phoneSchema,
+      otp: z.string().optional(),
+      pin: z.string().optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const { phone, otp, pin } = req.body;
+      const staff = await StaffUser.findOne({ phone, isActive: true });
+      if (!staff) {
+        return next(Errors.unauthorized('Account not found or deactivated'));
+      }
+
+      if (otp) {
+        if (
+          !staff.pendingOtp ||
+          !staff.pendingOtpExpiresAt ||
+          staff.pendingOtpExpiresAt < new Date() ||
+          staff.pendingOtp !== otp
+        ) {
+          return next(Errors.unauthorized('Incorrect or expired OTP'));
+        }
+        staff.pendingOtp = undefined;
+        staff.pendingOtpExpiresAt = undefined;
+        await staff.save();
+      } else if (pin) {
+        const match = await bcrypt.compare(pin, staff.pinHash);
+        if (!match) return next(Errors.unauthorized('Incorrect 4-digit PIN'));
+      } else {
+        return next(Errors.badRequest('Provide OTP or 4-digit PIN'));
+      }
+
+      const stores = await Store.find({ _id: { $in: staff.storeIds } })
+        .select('name code address city status busyExtraMins rating')
+        .lean();
+
+      const accessToken = jwt.sign(
+        {
+          id: staff.id,
+          phone: staff.phone,
+          name: staff.name,
+          role: staff.role,
+          franchiseId: staff.franchiseId.toString(),
+          storeIds: staff.storeIds.map((s) => s.toString()),
+          type: 'partner',
+        },
+        env.JWT_ACCESS_SECRET,
+        { expiresIn: '7d' }
+      );
+
+      res.json({
+        accessToken,
+        staff: {
+          id: staff.id,
+          name: staff.name,
+          phone: staff.phone,
+          role: staff.role,
+          onDuty: staff.onDuty,
+          franchiseId: staff.franchiseId,
+          stores,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/me', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const staff = await StaffUser.findById(req.partner!.id).select('-pinHash -pendingOtp').lean();
+    if (!staff) return next(Errors.notFound('StaffUser'));
+    const stores = await Store.find({ _id: { $in: staff.storeIds } })
+      .select('name code address city status busyExtraMins rating')
+      .lean();
+    res.json({ staff: { ...staff, stores } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/shift', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const staff = await StaffUser.findById(req.partner!.id);
+    if (!staff) return next(Errors.notFound('StaffUser'));
+    staff.onDuty = !staff.onDuty;
+    staff.shiftStartedAt = staff.onDuty ? new Date() : undefined;
+    await staff.save();
+    res.json({ onDuty: staff.onDuty });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Store Home Summary & Heartbeat (PRD 13.3)
+ */
+router.get('/stores/:storeId/summary', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+
+    const store = await Store.findById(storeId).lean();
+    if (!store) return next(Errors.notFound('Store'));
+
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const [orders, lowStockCount] = await Promise.all([
+      Order.find({ storeId }).sort({ createdAt: 1 }).lean(),
+      InventoryItem.countDocuments({
+        storeId,
+        $expr: { $lte: [{ $subtract: ['$onHand', '$reserved'] }, '$reorderLevel'] },
+      }),
+    ]);
+
+    const todayOrders = orders.filter((o) => new Date(o.createdAt) >= startOfDay);
+    const todayEarnings = todayOrders
+      .filter((o) => o.status === 'delivered')
+      .reduce((sum, o) => sum + Math.max(0, o.bill.grandTotal - 15), 0);
+
+    res.json({
+      store,
+      summary: {
+        todayCount: todayOrders.length,
+        newOrders: orders.filter((o) => o.status === 'placed').length,
+        inPacking: orders.filter((o) => ['accepted_by_store', 'packing'].includes(o.status)).length,
+        readyForPickup: orders.filter((o) => o.status === 'packed').length,
+        delivered: todayOrders.filter((o) => o.status === 'delivered').length,
+        cancelled: todayOrders.filter((o) => o.status.startsWith('cancelled')).length,
+        todayEarnings,
+        lowStockCount,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/stores/:storeId/heartbeat', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    await Store.findByIdAndUpdate(storeId, { lastHeartbeatAt: new Date() });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  '/stores/:storeId/status',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      status: z.enum(['open', 'closed', 'busy']),
+      busyExtraMins: z.number().int().min(15).max(60).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+      if (req.partner!.role === 'picker') {
+        return next(Errors.forbidden('Pickers cannot change store open/close status'));
+      }
+
+      // PRD 13.3: Closing is blocked while orders are open
+      if (req.body.status === 'closed') {
+        const openCount = await Order.countDocuments({
+          storeId,
+          status: { $in: ['placed', 'accepted_by_store', 'packing', 'packed'] },
+        });
+        if (openCount > 0) {
+          return next(
+            Errors.badRequest(`Cannot close store while ${openCount} open orders are in progress`)
+          );
+        }
+      }
+
+      const store = await Store.findByIdAndUpdate(
+        storeId,
+        {
+          status: req.body.status,
+          busyExtraMins: req.body.status === 'busy' ? req.body.busyExtraMins ?? 15 : 0,
+          busyUntil:
+            req.body.status === 'busy' ? new Date(Date.now() + 30 * 60 * 1000) : undefined,
+          lastHeartbeatAt: new Date(),
+        },
+        { new: true }
+      );
+
+      res.json({ store });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Orders List & Picking/Packing/Handover Workflow (PRD 13.4, 13.5, 13.6)
+ */
+router.get('/stores/:storeId/orders', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+
+    const tab = typeof req.query.tab === 'string' ? req.query.tab : 'new';
+    const statusMap: Record<string, string[]> = {
+      new: ['placed'],
+      packing: ['accepted_by_store', 'packing'],
+      ready: ['packed', 'rider_assigned'],
+      handed_over: ['picked_up', 'out_for_delivery'],
+      completed: ['delivered'],
+      cancelled: ['cancelled_by_customer', 'cancelled_by_store', 'cancelled_by_admin'],
+    };
+
+    const statuses = statusMap[tab] || statusMap.new;
+    const items = await Order.find({ storeId, status: { $in: statuses } })
+      .sort({ createdAt: tab === 'completed' || tab === 'cancelled' ? -1 : 1 }) // oldest first for active tabs per PRD 13.4
+      .limit(50)
+      .lean();
+
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/orders/:orderId/accept',
+  requirePartnerAuth,
+  async (req, res, next) => {
+    try {
+      const order = await Order.findById(req.params.orderId);
+      if (!order) return next(Errors.notFound('Order'));
+      if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+      if (order.status !== 'placed') {
+        return next(Errors.badRequest('Order has already been handled'));
+      }
+
+      order.status = 'packing';
+      order.timeline.push({
+        status: 'accepted_by_store',
+        actor: req.partner!.name,
+        at: new Date(),
+      });
+      order.timeline.push({
+        status: 'packing',
+        actor: req.partner!.name,
+        at: new Date(),
+      });
+      await order.save();
+
+      getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'packing' });
+      getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packing' });
+
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/orders/:orderId/reject',
+  requirePartnerAuth,
+  validate({
+    body: z.object({ reason: z.enum(['out_of_stock', 'too_busy', 'closing']) }),
+  }),
+  async (req, res, next) => {
+    try {
+      const order = await Order.findById(req.params.orderId);
+      if (!order) return next(Errors.notFound('Order'));
+      if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+
+      order.status = 'cancelled_by_store';
+      order.timeline.push({
+        status: 'cancelled_by_store',
+        actor: req.partner!.name,
+        reason: req.body.reason,
+        at: new Date(),
+      });
+      await order.save();
+
+      for (const item of order.items) {
+        await InventoryItem.updateOne(
+          { storeId: order.storeId, productId: item.productId },
+          { $inc: { reserved: -item.qty } }
+        );
+      }
+
+      getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'cancelled_by_store' });
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch(
+  '/orders/:orderId/items/:itemIndex',
+  requirePartnerAuth,
+  validate({
+    body: z.object({ status: z.enum(['pending', 'picked', 'replaced', 'removed']) }),
+  }),
+  async (req, res, next) => {
+    try {
+      const order = await Order.findById(req.params.orderId);
+      if (!order) return next(Errors.notFound('Order'));
+      if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+
+      const idx = Number(req.params.itemIndex);
+      if (Number.isNaN(idx) || !order.items[idx]) {
+        return next(Errors.notFound('OrderItem'));
+      }
+
+      order.items[idx].status = req.body.status;
+      if (req.body.status === 'removed') {
+        // PRD 13.5: marking unavailable sets stock to 0 for that SKU
+        await InventoryItem.updateOne(
+          { storeId: order.storeId, productId: order.items[idx].productId },
+          { $set: { onHand: 0, reserved: 0, isAvailable: false } }
+        );
+      }
+      await order.save();
+
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/orders/:orderId/pack', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.orderId);
+    if (!order) return next(Errors.notFound('Order'));
+    if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+
+    // PRD 13.13: Cannot mark packed while any item is still unpicked
+    const hasPending = order.items.some((i) => i.status === 'pending');
+    if (hasPending) {
+      return next(Errors.badRequest('Pick or mark unavailable every item before packing'));
+    }
+
+    order.status = 'packed';
+    order.timeline.push({ status: 'packed', actor: req.partner!.name, at: new Date() });
+    await order.save();
+
+    getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'packed' });
+    getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packed' });
+
+    res.json({ order });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/orders/:orderId/handover',
+  requirePartnerAuth,
+  validate({ body: z.object({ code: z.string().regex(/^\d{4}$/, 'Enter 4-digit handover code') }) }),
+  async (req, res, next) => {
+    try {
+      const order = await Order.findById(req.params.orderId);
+      if (!order) return next(Errors.notFound('Order'));
+      if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+
+      if (order.handoverCode !== req.body.code) {
+        return next(Errors.badRequest('Handover code does not match'));
+      }
+
+      order.status = 'picked_up';
+      order.timeline.push({ status: 'picked_up', actor: req.partner!.name, at: new Date() });
+      await order.save();
+
+      getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'picked_up' });
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Store Inventory (PRD 13.7 — prices read-only)
+ */
+router.get('/stores/:storeId/inventory', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+
+    const filter: Record<string, unknown> = { storeId };
+    if (req.query.filter === 'low') {
+      filter.$expr = { $lte: [{ $subtract: ['$onHand', '$reserved'] }, '$reorderLevel'] };
+    } else if (req.query.filter === 'zero') {
+      filter.onHand = 0;
+    }
+
+    const items = await InventoryItem.find(filter)
+      .populate('productId', 'sku name brand packSize sellingPrice mrp')
+      .sort({ onHand: 1 })
+      .limit(100)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  '/inventory/:id',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      action: z.enum(['stock_in', 'cycle_count', 'wastage', 'toggle_availability']),
+      quantity: z.number().int().min(0).optional(),
+      batchNumber: z.string().optional(),
+      expiryDate: z.string().optional(),
+      reason: z.string().optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const inv = await InventoryItem.findById(req.params.id);
+      if (!inv) return next(Errors.notFound('InventoryItem'));
+      if (!req.partner!.storeIds.includes(inv.storeId.toString())) return next(Errors.forbidden());
+
+      const prevOnHand = inv.onHand;
+      const { action, quantity = 0, batchNumber, expiryDate, reason } = req.body;
+
+      if (action === 'stock_in') {
+        inv.onHand += quantity;
+        inv.isAvailable = inv.onHand > 0;
+        if (batchNumber) inv.batchNumber = batchNumber;
+        if (expiryDate) inv.expiryDate = new Date(expiryDate);
+      } else if (action === 'cycle_count') {
+        inv.onHand = Math.max(inv.reserved, quantity);
+        inv.lastCountedAt = new Date();
+        inv.isAvailable = inv.onHand > 0;
+      } else if (action === 'wastage') {
+        inv.onHand = Math.max(inv.reserved, inv.onHand - quantity);
+        inv.isAvailable = inv.onHand > 0;
+      } else if (action === 'toggle_availability') {
+        inv.isAvailable = !inv.isAvailable;
+      }
+
+      await inv.save();
+
+      await recordAudit({
+        actorId: req.partner!.id,
+        actorName: req.partner!.name,
+        actorRole: `partner_${req.partner!.role}`,
+        event: `partner_inventory_${action}`,
+        objectType: 'InventoryItem',
+        objectId: inv.id,
+        before: { onHand: prevOnHand },
+        after: { onHand: inv.onHand, isAvailable: inv.isAvailable },
+        reason,
+        req,
+      });
+
+      res.json({ inventory: inv });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Earnings & Settlements (PRD 13.8 — Owner only for bank/settlements)
+ */
+router.get('/stores/:storeId/earnings', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    if (req.partner!.role === 'picker') {
+      return next(Errors.forbidden('Pickers cannot view financial earnings'));
+    }
+
+    const [orders, settlements, refundsAgg] = await Promise.all([
+      Order.find({ storeId, status: 'delivered' })
+        .select('orderNumber bill createdAt')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      Settlement.find({ franchiseId: req.partner!.franchiseId }).sort({ createdAt: -1 }).lean(),
+      Refund.aggregate([
+        { $match: { storeId: new (await import('mongoose')).default.Types.ObjectId(storeId), status: 'processed' } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]),
+    ]);
+
+    const grossSales = orders.reduce((s, o) => s + o.bill.grandTotal, 0);
+    const platformFee = orders.length * 15;
+    const refunds = refundsAgg[0]?.total ?? 0;
+    const netPayable = Math.max(0, grossSales - platformFee - refunds);
+
+    res.json({
+      totals: { grossSales, platformFee, refunds, netPayable, orderCount: orders.length },
+      orders,
+      settlements: req.partner!.role === 'owner' ? settlements : [],
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Staff Management (PRD 13.9 — Owner & Store Manager)
+ */
+router.get('/stores/:storeId/staff', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    if (req.partner!.role === 'picker') return next(Errors.forbidden());
+
+    const items = await StaffUser.find({ storeIds: storeId })
+      .select('-pinHash -pendingOtp')
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/stores/:storeId/staff',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      name: z.string().trim().min(2),
+      phone: phoneSchema,
+      role: z.enum(['store_manager', 'picker']),
+      pin: z.string().regex(/^\d{4}$/, 'PIN must be 4 digits'),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+      if (req.partner!.role === 'picker') return next(Errors.forbidden());
+
+      const pinHash = await bcrypt.hash(req.body.pin, 10);
+      const staff = await StaffUser.create({
+        name: req.body.name,
+        phone: req.body.phone,
+        role: req.body.role,
+        franchiseId: req.partner!.franchiseId,
+        storeIds: [storeId],
+        pinHash,
+        isActive: true,
+      });
+
+      res.status(201).json({
+        staff: {
+          id: staff.id,
+          name: staff.name,
+          phone: staff.phone,
+          role: staff.role,
+          isActive: staff.isActive,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.patch('/staff/:staffId/toggle', requirePartnerAuth, async (req, res, next) => {
+  try {
+    if (req.partner!.role === 'picker') return next(Errors.forbidden());
+    const staff = await StaffUser.findById(req.params.staffId);
+    if (!staff) return next(Errors.notFound('StaffUser'));
+    staff.isActive = !staff.isActive;
+    await staff.save();
+    res.json({ staff: { id: staff.id, isActive: staff.isActive } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

@@ -85,9 +85,26 @@ function CategoriesContent() {
 
   return (
     <CustomerShell>
-      <div className="bg-surface rounded-2xl border border-border overflow-hidden flex min-h-[680px]">
-        {/* Left Category Rail */}
-        <aside className="w-64 border-r border-border shrink-0 bg-surface">
+      {/* Mobile/Tablet horizontal category strip */}
+      <div className="lg:hidden mb-4 flex gap-2 overflow-x-auto pb-2">
+        {categories.map((c) => (
+          <button
+            key={c._id}
+            onClick={() => setSelectedCat(c._id)}
+            className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap border shrink-0 transition-colors ${
+              selectedCat === c._id
+                ? 'bg-primary text-white border-primary'
+                : 'bg-surface border-border text-text-primary'
+            }`}
+          >
+            {lang === 'hi' && c.nameHi ? c.nameHi : c.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="bg-surface rounded-2xl border border-border overflow-hidden flex flex-col lg:flex-row min-h-[600px]">
+        {/* Desktop Left Category Rail */}
+        <aside className="hidden lg:block w-56 xl:w-64 border-r border-border shrink-0 bg-surface">
           <div className="px-4 py-3.5 border-b border-border font-bold text-sm text-text-primary">
             All Categories
           </div>
@@ -109,12 +126,12 @@ function CategoriesContent() {
         </aside>
 
         {/* Right Product Grid */}
-        <div className="flex-1 p-6 bg-background/40">
-          <div className="flex items-center justify-between gap-4 mb-5">
-            <div className="flex items-center gap-2">
+        <div className="flex-1 p-4 sm:p-6 bg-background/40">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={() => setVegOnly((v) => !v)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border ${
+                className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold border ${
                   vegOnly
                     ? 'bg-primary text-white border-primary'
                     : 'bg-surface border-border text-text-primary'
@@ -124,7 +141,7 @@ function CategoriesContent() {
               </button>
               <button
                 onClick={() => setInOffer((v) => !v)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border ${
+                className={`min-h-[44px] px-4 py-2 rounded-full text-xs font-semibold border ${
                   inOffer
                     ? 'bg-primary text-white border-primary'
                     : 'bg-surface border-border text-text-primary'
@@ -139,7 +156,7 @@ function CategoriesContent() {
               <select
                 value={sort}
                 onChange={(e) => setSort(e.target.value)}
-                className="border border-border rounded-lg px-3 py-1.5 bg-surface text-text-primary font-medium"
+                className="min-h-[44px] border border-border rounded-lg px-3 py-2 bg-surface text-text-primary text-base sm:text-xs font-medium"
               >
                 <option value="relevance">Relevance</option>
                 <option value="price_asc">Price: Low to High</option>
@@ -149,28 +166,28 @@ function CategoriesContent() {
           </div>
 
           {catError ? (
-            <div className="p-8 text-center bg-surface rounded-2xl border border-rose-200 space-y-3">
+            <div className="p-6 sm:p-8 text-center bg-surface rounded-2xl border border-rose-200 space-y-3">
               <p className="text-sm text-rose-700 font-medium">{catError}</p>
               <button
                 onClick={loadCategories}
-                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold"
               >
                 Retry
               </button>
             </div>
           ) : loading && products.length === 0 ? (
-            <div className="grid grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
                 <div key={i} className="h-60 rounded-2xl bg-border/60 animate-pulse" />
               ))}
             </div>
           ) : products.length === 0 ? (
-            <div className="p-12 text-center text-sm text-text-secondary bg-surface rounded-2xl border border-border">
+            <div className="p-10 text-center text-sm text-text-secondary bg-surface rounded-2xl border border-border">
               No products match these filters.
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-4 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
                 {products.map((p) => (
                   <ProductCard key={p._id} product={p} />
                 ))}
@@ -182,7 +199,7 @@ function CategoriesContent() {
                     setPage(next);
                     loadProducts(next, true);
                   }}
-                  className="mt-6 px-6 py-2.5 rounded-xl border border-border text-text-primary text-xs font-bold bg-surface hover:border-primary"
+                  className="mt-6 w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl border border-border text-text-primary text-xs font-bold bg-surface hover:border-primary"
                 >
                   Load More
                 </button>

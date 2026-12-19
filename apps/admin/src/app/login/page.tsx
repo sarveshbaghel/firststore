@@ -65,8 +65,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-brand-900 p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-brand-200">
+    <div className="min-h-dvh flex items-center justify-center bg-brand-900 p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-6 sm:p-8 border border-brand-200">
         <div className="flex items-center gap-3 mb-6">
           <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center text-white font-bold text-lg">
             FS
@@ -93,7 +93,7 @@ export default function LoginPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@firststore.in"
-                className="w-full px-3 py-2 border border-brand-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
+                className="w-full min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
               />
             </div>
 
@@ -105,12 +105,12 @@ export default function LoginPage() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 pr-10 border border-brand-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
+                  className="w-full min-h-[44px] px-3 py-2 pr-12 border border-brand-200 rounded-lg text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-brand-500 hover:text-brand-900"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-brand-500 hover:text-brand-900"
                   aria-label="Toggle password visibility"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -121,7 +121,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={!email || !password || submitting}
-              className="w-full py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[44px] py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors"
             >
               <Lock className="w-4 h-4" />
               {submitting ? 'Signing in...' : 'Sign in'}

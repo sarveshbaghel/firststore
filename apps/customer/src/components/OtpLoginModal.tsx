@@ -114,7 +114,7 @@ export function OtpLoginModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl p-6 shadow-xl">
+      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 shadow-xl max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-brand-900">
             {step === 'phone'
@@ -123,7 +123,11 @@ export function OtpLoginModal({
                 ? 'Verify OTP'
                 : 'Complete your profile'}
           </h2>
-          <button onClick={onClose} className="p-1.5 rounded-full hover:bg-brand-100">
+          <button
+            onClick={onClose}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full hover:bg-brand-100"
+            aria-label="Close login modal"
+          >
             <X className="w-5 h-5 text-brand-600" />
           </button>
         </div>
@@ -151,7 +155,7 @@ export function OtpLoginModal({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                   placeholder="Enter 10-digit mobile number"
-                  className="flex-1 px-3 py-2.5 text-sm focus:outline-none"
+                  className="flex-1 px-3 py-2.5 text-base sm:text-sm focus:outline-none min-h-[44px]"
                 />
               </div>
             </div>

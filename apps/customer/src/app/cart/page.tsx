@@ -94,30 +94,35 @@ export default function CartPage() {
 
   return (
     <CustomerShell hideCartBar>
-      <header className="bg-white border-b border-brand-200 p-4 flex items-center gap-3 sticky top-0 z-20">
-        <button onClick={() => router.back()} className="p-1.5 rounded-full hover:bg-brand-100">
-          <ArrowLeft className="w-5 h-5 text-brand-900" />
-        </button>
-        <div>
-          <h1 className="font-bold text-brand-900 text-base">Your Cart</h1>
-          <p className="text-xs text-brand-500">
-            {t.deliveryIn} {store?.etaMins ?? 12} {t.minutes}
-          </p>
+      <div className="max-w-2xl mx-auto space-y-4">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => router.back()}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface border border-border hover:border-primary"
+            aria-label="Go back"
+          >
+            <ArrowLeft className="w-5 h-5 text-text-primary" />
+          </button>
+          <div>
+            <h1 className="font-bold text-text-primary text-lg sm:text-xl">Your Cart</h1>
+            <p className="text-xs text-text-secondary">
+              {t.deliveryIn} {store?.etaMins ?? 12} {t.minutes}
+            </p>
+          </div>
         </div>
-      </header>
 
       {cart.length === 0 ? (
-        <div className="p-10 text-center space-y-4">
-          <p className="text-sm font-semibold text-brand-900">Your cart is empty</p>
+        <div className="bg-surface rounded-2xl border border-border p-10 text-center space-y-4">
+          <p className="text-sm font-semibold text-text-primary">Your cart is empty</p>
           <Link
             href="/"
-            className="inline-block px-5 py-2.5 rounded-xl bg-brand-600 text-white text-sm font-semibold"
+            className="inline-flex items-center min-h-[44px] px-6 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold"
           >
             Browse Products
           </Link>
         </div>
       ) : (
-        <div className="p-4 space-y-4">
+        <div className="space-y-4">
           {/* Free Delivery Bar */}
           <div className="bg-brand-100 border border-brand-200 rounded-xl p-3 text-xs font-medium text-brand-800">
             {itemTotal >= freeThresh
@@ -184,16 +189,16 @@ export default function CartPage() {
               <Tag className="w-4 h-4 text-brand-600" />
               {t.applyCoupon}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <input
                 value={couponCode}
                 onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                 placeholder="Enter code (e.g. WELCOME50)"
-                className="flex-1 px-3 py-2 border border-brand-200 rounded-xl text-xs font-mono"
+                className="flex-1 min-h-[44px] px-3 py-2 border border-border rounded-xl text-base sm:text-xs font-mono"
               />
               <button
                 onClick={() => setAppliedCoupon(couponCode)}
-                className="px-4 py-2 rounded-xl bg-brand-900 text-white text-xs font-semibold"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-text-primary text-white text-xs font-semibold"
               >
                 Apply
               </button>
@@ -249,7 +254,7 @@ export default function CartPage() {
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               placeholder="Delivery note (optional)"
-              className="w-full px-3 py-2 border border-brand-200 rounded-xl text-xs"
+              className="w-full min-h-[44px] px-3 py-2 border border-border rounded-xl text-base sm:text-xs"
             />
           </div>
 
@@ -298,7 +303,7 @@ export default function CartPage() {
           <button
             disabled={!isOnline || belowMov || hasUnavailable || !validated?.storeOpen}
             onClick={handleProceed}
-            className="w-full py-3.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-bold text-sm shadow-md"
+            className="w-full min-h-[48px] py-3.5 rounded-xl bg-primary hover:bg-primary-dark disabled:opacity-50 text-white font-bold text-sm shadow-md"
           >
             {token
               ? `${t.proceedToPay} · ${formatINR(bill?.grandTotal ?? itemTotal)}`
@@ -306,6 +311,7 @@ export default function CartPage() {
           </button>
         </div>
       )}
+      </div>
 
       <OtpLoginModal
         open={showLogin}

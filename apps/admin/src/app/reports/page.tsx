@@ -89,11 +89,16 @@ export default function ReportsPage() {
           <div className="p-8 text-center text-sm text-brand-500">No data for this report.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  {columns.map((c) => (
-                    <th key={c} className="px-4 py-3 font-medium capitalize">
+                  {columns.map((c, cIdx) => (
+                    <th
+                      key={c}
+                      className={`px-4 py-3 font-medium capitalize ${
+                        cIdx === 0 ? 'sticky left-0 bg-brand-50 z-10' : ''
+                      }`}
+                    >
                       {c.replace(/([A-Z])/g, ' $1')}
                     </th>
                   ))}
@@ -102,8 +107,13 @@ export default function ReportsPage() {
               <tbody className="divide-y divide-brand-100">
                 {rows.map((r, idx) => (
                   <tr key={idx} className="hover:bg-brand-50/50">
-                    {columns.map((c) => (
-                      <td key={c} className="px-4 py-3 text-brand-900">
+                    {columns.map((c, cIdx) => (
+                      <td
+                        key={c}
+                        className={`px-4 py-3 text-brand-900 ${
+                          cIdx === 0 ? 'sticky left-0 bg-white z-10 font-medium' : ''
+                        }`}
+                      >
                         {String(r[c] ?? '—')}
                       </td>
                     ))}

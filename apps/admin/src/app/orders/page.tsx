@@ -98,10 +98,10 @@ export default function OrdersPage() {
           <div className="p-8 text-center text-sm text-slate-500">No orders match this filter.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <table className="w-full text-sm text-left whitespace-nowrap">
+              <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Order ID</th>
+                  <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">Order ID</th>
                   <th className="px-4 py-3 font-medium">Customer</th>
                   <th className="px-4 py-3 font-medium">Store</th>
                   <th className="px-4 py-3 font-medium">Items</th>
@@ -111,10 +111,10 @@ export default function OrdersPage() {
                   <th className="px-4 py-3 font-medium">Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100">
                 {orders.map((o) => (
-                  <tr key={o._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-900">
+                  <tr key={o._id} className="hover:bg-brand-50/50">
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono text-xs font-semibold text-brand-900">
                       {o.orderNumber}
                     </td>
                     <td className="px-4 py-3">

@@ -97,7 +97,7 @@ export function ProductCard({ product }: { product: CustomerProduct }) {
         {isOutOfStock ? (
           <button
             onClick={handleNotifyMe}
-            className="px-2.5 py-1.5 rounded-lg border border-border text-text-primary text-xs font-semibold flex items-center gap-1 hover:bg-background"
+            className="min-h-[44px] px-3 py-2 rounded-lg border border-border text-text-primary text-xs font-semibold flex items-center gap-1 hover:bg-background"
           >
             <BellRing className="w-3.5 h-3.5 text-primary" />
             {t.notifyMe}
@@ -115,17 +115,25 @@ export function ProductCard({ product }: { product: CustomerProduct }) {
                 maxQty: Math.min(product.maxQuantityPerOrder ?? 5, stock),
               })
             }
-            className="px-4 py-1.5 rounded-lg border-2 border-primary text-primary hover:bg-primary hover:text-white text-xs font-bold transition-colors"
+            className="min-h-[44px] min-w-[68px] px-4 py-2 rounded-lg border-2 border-primary text-primary hover:bg-primary hover:text-white text-xs font-bold transition-colors"
           >
             {t.add}
           </button>
         ) : (
-          <div className="flex items-center gap-2 bg-primary text-white rounded-lg px-2.5 py-1.5 text-xs font-bold">
-            <button onClick={() => updateQty(product._id, -1)} className="px-1 hover:opacity-80">
+          <div className="min-h-[44px] flex items-center gap-1 bg-primary text-white rounded-lg px-1.5 text-xs font-bold">
+            <button
+              onClick={() => updateQty(product._id, -1)}
+              className="min-w-[32px] min-h-[36px] flex items-center justify-center hover:opacity-80"
+              aria-label="Decrease quantity"
+            >
               −
             </button>
-            <span>{qty}</span>
-            <button onClick={() => updateQty(product._id, 1)} className="px-1 hover:opacity-80">
+            <span className="px-1">{qty}</span>
+            <button
+              onClick={() => updateQty(product._id, 1)}
+              className="min-w-[32px] min-h-[36px] flex items-center justify-center hover:opacity-80"
+              aria-label="Increase quantity"
+            >
               +
             </button>
           </div>

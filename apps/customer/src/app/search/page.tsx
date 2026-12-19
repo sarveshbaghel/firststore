@@ -52,7 +52,7 @@ function SearchContent() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.searchPlaceholder}
-            className="w-full pl-12 pr-4 py-3 text-sm bg-surface border border-border rounded-xl text-text-primary placeholder:text-text-secondary focus:outline-none focus:ring-2 focus:ring-primary"
+            className="w-full min-h-[44px] pl-12 pr-4 py-3 text-base sm:text-sm bg-surface border border-border rounded-xl text-text-primary placeholder:text-text-secondary focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
 
@@ -66,7 +66,7 @@ function SearchContent() {
                 <button
                   key={term}
                   onClick={() => setQuery(term)}
-                  className="px-4 py-2 rounded-full bg-surface border border-border text-xs font-semibold text-text-primary hover:border-primary hover:text-primary"
+                  className="min-h-[44px] px-4 py-2 rounded-full bg-surface border border-border text-xs font-semibold text-text-primary hover:border-primary hover:text-primary"
                 >
                   {term}
                 </button>
@@ -76,7 +76,7 @@ function SearchContent() {
         ) : loading ? (
           <div className="text-sm text-text-secondary py-10">Searching...</div>
         ) : results.length === 0 ? (
-          <div className="bg-surface rounded-2xl border border-border p-10 text-center">
+          <div className="bg-surface rounded-2xl border border-border p-8 sm:p-10 text-center">
             <p className="text-base font-bold text-text-primary">
               No results for &ldquo;{query}&rdquo;
             </p>
@@ -85,7 +85,7 @@ function SearchContent() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-5 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
             {results.map((p) => (
               <ProductCard key={p._id} product={p} />
             ))}

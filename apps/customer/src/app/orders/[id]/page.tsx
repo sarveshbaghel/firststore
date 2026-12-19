@@ -98,50 +98,55 @@ export default function OrderDetailPage() {
 
   return (
     <CustomerShell hideCartBar>
-      <header className="bg-white border-b border-brand-200 p-4 flex items-center justify-between sticky top-0 z-20">
-        <div className="flex items-center gap-2">
-          <button onClick={() => router.back()} className="p-1.5 rounded-full hover:bg-brand-100">
-            <ArrowLeft className="w-5 h-5 text-brand-900" />
+      <div className="max-w-2xl mx-auto space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => router.back()}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface border border-border hover:border-primary"
+              aria-label="Go back"
+            >
+              <ArrowLeft className="w-5 h-5 text-text-primary" />
+            </button>
+            <h1 className="font-bold text-text-primary text-lg sm:text-xl">
+              {order?.orderNumber || 'Order Tracking'}
+            </h1>
+          </div>
+          <button
+            onClick={() => window.print()}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-surface border border-border text-text-primary hover:border-primary"
+            aria-label="Print invoice"
+          >
+            <Printer className="w-4 h-4" />
           </button>
-          <h1 className="font-bold text-brand-900 text-base">
-            {order?.orderNumber || 'Order Tracking'}
-          </h1>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="p-2 rounded-lg border border-brand-200 text-brand-700"
-          aria-label="Print invoice"
-        >
-          <Printer className="w-4 h-4" />
-        </button>
-      </header>
 
       {!order ? (
-        <div className="p-8 text-center text-sm text-brand-500">Loading order details...</div>
+        <div className="p-8 text-center text-sm text-text-secondary">Loading order details...</div>
       ) : (
-        <div className="p-4 space-y-4">
-          <div className="bg-brand-900 text-white rounded-2xl p-4">
-            <div className="text-xs uppercase tracking-wider text-brand-300">Live Status</div>
+        <div className="space-y-4">
+          <div className="bg-primary-dark text-white rounded-2xl p-5">
+            <div className="text-xs uppercase tracking-wider text-emerald-200">Live Status</div>
             <div className="text-lg font-bold mt-1 uppercase">
               {order.status.replace(/_/g, ' ')}
             </div>
-            <div className="text-xs text-brand-200 mt-1">
+            <div className="text-xs text-emerald-100 mt-1">
               Delivery OTP: <strong className="font-mono text-white">{order.deliveryOtp}</strong>
             </div>
           </div>
 
           {order.riderId && (
-            <div className="bg-white rounded-2xl border border-brand-200 p-4 flex items-center justify-between">
+            <div className="bg-surface rounded-2xl border border-border p-4 flex items-center justify-between">
               <div>
-                <div className="text-sm font-bold text-brand-900">{order.riderId.name}</div>
-                <div className="text-xs text-brand-500">
+                <div className="text-sm font-bold text-text-primary">{order.riderId.name}</div>
+                <div className="text-xs text-text-secondary">
                   {order.riderId.rating}★ · {order.riderId.vehicleNumber}
                 </div>
               </div>
               {order.status !== 'delivered' && (
                 <a
                   href={`tel:${order.riderId.phone}`}
-                  className="p-2.5 rounded-full bg-brand-600 text-white"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full bg-primary text-white"
                   aria-label="Call rider"
                 >
                   <Phone className="w-4 h-4" />
@@ -151,30 +156,30 @@ export default function OrderDetailPage() {
           )}
 
           {/* Timeline */}
-          <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-2">
-            <div className="text-xs font-bold text-brand-900">Timeline</div>
+          <div className="bg-surface rounded-2xl border border-border p-4 space-y-2">
+            <div className="text-xs font-bold text-text-primary">Timeline</div>
             {order.timeline.map((t, idx) => (
-              <div key={idx} className="flex justify-between text-xs">
-                <span className="font-medium capitalize text-brand-800">
+              <div key={idx} className="flex justify-between gap-2 text-xs">
+                <span className="font-medium capitalize text-text-primary">
                   {t.status.replace(/_/g, ' ')}
                 </span>
-                <span className="text-brand-500">{formatISTDateTime(t.at)}</span>
+                <span className="text-text-secondary">{formatISTDateTime(t.at)}</span>
               </div>
             ))}
           </div>
 
           {/* Items & Bill */}
-          <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-2 text-xs">
-            <div className="font-bold text-sm text-brand-900">Items & Bill</div>
+          <div className="bg-surface rounded-2xl border border-border p-4 space-y-2 text-xs">
+            <div className="font-bold text-sm text-text-primary">Items & Bill</div>
             {order.items.map((item, idx) => (
-              <div key={idx} className="flex justify-between">
+              <div key={idx} className="flex justify-between gap-2">
                 <span>
                   {item.qty} × {item.name} ({item.packSize})
                 </span>
-                <span className="font-semibold">{formatINR(item.unitPrice * item.qty)}</span>
+                <span className="font-semibold shrink-0">{formatINR(item.unitPrice * item.qty)}</span>
               </div>
             ))}
-            <div className="border-t border-brand-100 pt-2 flex justify-between font-bold text-sm text-brand-900">
+            <div className="border-t border-border pt-2 flex justify-between font-bold text-sm text-text-primary">
               <span>Grand Total</span>
               <span>{formatINR(order.bill.grandTotal)}</span>
             </div>
@@ -182,14 +187,18 @@ export default function OrderDetailPage() {
 
           {/* Rating */}
           {order.status === 'delivered' && !order.rating && (
-            <div className="bg-white rounded-2xl border border-brand-200 p-4 space-y-3">
-              <div className="text-sm font-bold text-brand-900">Rate your delivery</div>
+            <div className="bg-surface rounded-2xl border border-border p-4 space-y-3">
+              <div className="text-sm font-bold text-text-primary">Rate your delivery</div>
               <div className="flex gap-2">
                 {[1, 2, 3, 4, 5].map((s) => (
-                  <button key={s} onClick={() => setStars(s)}>
+                  <button
+                    key={s}
+                    onClick={() => setStars(s)}
+                    className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+                  >
                     <Star
                       className={`w-6 h-6 ${
-                        s <= stars ? 'fill-brand-600 text-brand-600' : 'text-brand-300'
+                        s <= stars ? 'fill-accent text-accent' : 'text-border'
                       }`}
                     />
                   </button>
@@ -197,7 +206,7 @@ export default function OrderDetailPage() {
               </div>
               <button
                 onClick={handleRate}
-                className="w-full py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-primary text-white text-xs font-semibold"
               >
                 Submit Rating
               </button>
@@ -205,22 +214,22 @@ export default function OrderDetailPage() {
           )}
 
           {/* Actions */}
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             {canCancel ? (
               <button
                 onClick={handleCancel}
-                className="flex-1 py-3 rounded-xl border border-rose-300 text-rose-700 text-xs font-semibold bg-white"
+                className="flex-1 min-h-[44px] py-3 rounded-xl border border-rose-300 text-rose-700 text-xs font-semibold bg-surface"
               >
                 Cancel Order
               </button>
             ) : (
-              <div className="flex-1 py-3 px-3 rounded-xl bg-brand-100 text-brand-600 text-[11px] text-center">
+              <div className="flex-1 min-h-[44px] flex items-center justify-center py-3 px-3 rounded-xl bg-background border border-border text-text-secondary text-xs text-center">
                 Cancellation disabled after packing
               </div>
             )}
             <button
               onClick={() => setShowIssue(true)}
-              className="flex-1 py-3 rounded-xl bg-brand-900 text-white text-xs font-semibold flex items-center justify-center gap-1"
+              className="flex-1 min-h-[44px] py-3 rounded-xl bg-text-primary text-white text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <AlertTriangle className="w-3.5 h-3.5" />
               Report Issue
@@ -228,30 +237,31 @@ export default function OrderDetailPage() {
           </div>
         </div>
       )}
+      </div>
 
       {showIssue && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center">
-          <form onSubmit={handleIssue} className="bg-white w-full max-w-md rounded-t-3xl p-5 space-y-3">
-            <h3 className="font-bold text-brand-900">Report an Issue</h3>
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <form onSubmit={handleIssue} className="bg-surface w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl p-5 space-y-3">
+            <h3 className="font-bold text-text-primary">Report an Issue</h3>
             <textarea
               required
               placeholder="Describe the missing or damaged item..."
               value={issueText}
               onChange={(e) => setIssueText(e.target.value)}
-              className="w-full p-3 border border-brand-200 rounded-xl text-xs"
+              className="w-full p-3 border border-border rounded-xl text-base sm:text-xs"
               rows={3}
             />
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowIssue(false)}
-                className="flex-1 py-2.5 border rounded-xl text-xs"
+                className="flex-1 min-h-[44px] py-2.5 border border-border rounded-xl text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="flex-1 py-2.5 bg-brand-600 text-white rounded-xl text-xs font-semibold"
+                className="flex-1 min-h-[44px] py-2.5 bg-primary text-white rounded-xl text-xs font-semibold"
               >
                 Submit
               </button>

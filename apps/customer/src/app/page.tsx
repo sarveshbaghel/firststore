@@ -141,41 +141,41 @@ export default function CustomerHomePage() {
           </button>
         </div>
       ) : loading ? (
-        <div className="space-y-8">
-          <div className="h-[340px] rounded-3xl bg-border/60 animate-pulse" />
-          <div className="grid grid-cols-8 xl:grid-cols-10 gap-4">
+        <div className="space-y-6 sm:space-y-8">
+          <div className="h-[240px] sm:h-[320px] rounded-2xl sm:rounded-3xl bg-border/60 animate-pulse" />
+          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
             {Array.from({ length: 10 }).map((_, i) => (
-              <div key={i} className="h-32 rounded-2xl bg-border/60 animate-pulse" />
+              <div key={i} className="h-28 sm:h-32 rounded-2xl bg-border/60 animate-pulse" />
             ))}
           </div>
         </div>
       ) : (
-        <div className="space-y-10">
-          {/* Desktop Hero Banner */}
+        <div className="space-y-8 sm:space-y-10">
+          {/* Responsive Hero Banner */}
           <section
             style={{
               background: 'linear-gradient(135deg, #165B39 0%, #1F7A4D 60%, #2C9662 100%)',
             }}
-            className="rounded-3xl min-h-[320px] px-12 py-8 text-white shadow-md flex items-center justify-between gap-8 relative overflow-hidden"
+            className="rounded-2xl sm:rounded-3xl min-h-[260px] lg:min-h-[320px] px-5 sm:px-8 lg:px-12 py-6 sm:py-8 text-white shadow-md flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8 relative overflow-hidden"
           >
-            <div className="max-w-lg space-y-4 z-10">
-              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-xs font-bold uppercase tracking-wider">
+            <div className="w-full lg:max-w-lg space-y-3 sm:space-y-4 z-10">
+              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-[11px] sm:text-xs font-bold uppercase tracking-wider">
                 FirstStore Special · {store?.etaMins ?? 12} Min Delivery
               </span>
-              <h1 className="text-4xl font-extrabold leading-tight text-white">
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight text-white">
                 {activeBanner?.title || 'Stock up on daily essentials'}
               </h1>
-              <p className="text-base text-emerald-50">
+              <p className="text-sm sm:text-base text-emerald-50">
                 Get farm-fresh goodness &amp; a range of fruits, vegetables, dairy, eggs &amp; more.
               </p>
-              <div className="pt-2 flex items-center gap-4">
+              <div className="pt-1 sm:pt-2 flex items-center gap-4">
                 <Link
                   href={
                     activeBanner
                       ? `/categories?slug=${activeBanner.linkTarget}`
                       : '/categories'
                   }
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white hover:bg-slate-100 text-text-primary font-extrabold text-sm shadow-md transition-colors"
+                  className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 min-h-[44px] py-3 rounded-xl bg-white hover:bg-slate-100 text-text-primary font-extrabold text-sm shadow-md transition-colors"
                 >
                   <span>Shop Now</span>
                   <ArrowRight className="w-4 h-4" />
@@ -197,7 +197,7 @@ export default function CustomerHomePage() {
               )}
             </div>
 
-            <div className="w-[460px] h-[260px] rounded-2xl overflow-hidden shadow-lg shrink-0 bg-white/10">
+            <div className="w-full lg:w-[420px] xl:w-[460px] aspect-[16/10] lg:h-[260px] rounded-2xl overflow-hidden shadow-lg shrink-0 bg-white/10">
               <img
                 src="/images/banners/hero-essentials.jpg"
                 alt="Fresh groceries and daily essentials"
@@ -207,29 +207,30 @@ export default function CustomerHomePage() {
           </section>
 
           {/* 3 Promo Offer Banner Cards */}
-          <section className="grid grid-cols-3 gap-5">
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
             {PROMO_CARDS.map((card) => (
               <Link
                 key={card.title}
                 href={card.href}
                 style={{ background: card.bg }}
-                className={`rounded-2xl p-6 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden min-h-[175px] ${card.textColor}`}
+                className={`rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden min-h-[160px] sm:min-h-[175px] ${card.textColor}`}
               >
                 <div className="space-y-2 z-10 max-w-[58%]">
-                  <h2 className="text-xl font-extrabold leading-snug">{card.title}</h2>
+                  <h2 className="text-lg sm:text-xl font-extrabold leading-snug">{card.title}</h2>
                   <p className="text-xs opacity-90">{card.subtitle}</p>
                   <div className="pt-2">
                     <span
-                      className={`inline-block px-4 py-2 rounded-lg text-xs font-bold shadow-sm ${card.btnClass}`}
+                      className={`inline-flex items-center min-h-[36px] px-4 py-2 rounded-lg text-xs font-bold shadow-sm ${card.btnClass}`}
                     >
                       {card.cta}
                     </span>
                   </div>
                 </div>
-                <div className="w-36 h-32 rounded-xl overflow-hidden shrink-0 shadow-sm bg-white/30">
+                <div className="w-28 h-24 sm:w-36 sm:h-32 rounded-xl overflow-hidden shrink-0 shadow-sm bg-white/30">
                   <img
                     src={card.image}
                     alt={card.title}
+                    loading="lazy"
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -237,13 +238,13 @@ export default function CustomerHomePage() {
             ))}
           </section>
 
-          {/* Category Grid: 8 to 10 per row with studio product images */}
+          {/* Category Grid */}
           {apiError && (
-            <div className="p-6 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-4">
+            <div className="p-4 sm:p-6 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <p className="text-sm font-medium text-rose-800">{apiError}</p>
               <button
                 onClick={loadHome}
-                className="px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold shrink-0"
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold shrink-0"
               >
                 Retry
               </button>
@@ -251,16 +252,16 @@ export default function CustomerHomePage() {
           )}
           {categories.length > 0 && (
             <section>
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-xl font-bold text-text-primary">{t.shopByCategory}</h2>
+              <div className="flex items-center justify-between mb-4 sm:mb-5">
+                <h2 className="text-lg sm:text-xl font-bold text-text-primary">{t.shopByCategory}</h2>
                 <Link
                   href="/categories"
-                  className="text-sm font-bold text-primary hover:text-primary-dark"
+                  className="text-sm font-bold text-primary hover:text-primary-dark py-1"
                 >
                   {t.seeAll} →
                 </Link>
               </div>
-              <div className="grid grid-cols-8 xl:grid-cols-10 gap-4">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
                 {categories.map((cat, idx) => {
                   const visual = CATEGORY_VISUALS[cat.slug] || {
                     bg: FALLBACK_PASTELS[idx % FALLBACK_PASTELS.length],
@@ -279,6 +280,7 @@ export default function CustomerHomePage() {
                         <img
                           src={`/images/products/${cat.slug}.jpg`}
                           alt={cat.name}
+                          loading="lazy"
                           className="w-full h-full object-cover rounded-xl"
                         />
                       </div>
@@ -309,13 +311,13 @@ export default function CustomerHomePage() {
 function ProductGridSection({ title, items }: { title: string; items: CustomerProduct[] }) {
   return (
     <section>
-      <div className="flex items-center justify-between mb-5">
-        <h2 className="text-xl font-bold text-text-primary">{title}</h2>
-        <Link href="/categories" className="text-sm font-bold text-primary hover:text-primary-dark">
+      <div className="flex items-center justify-between mb-4 sm:mb-5">
+        <h2 className="text-lg sm:text-xl font-bold text-text-primary">{title}</h2>
+        <Link href="/categories" className="text-sm font-bold text-primary hover:text-primary-dark py-1">
           See all →
         </Link>
       </div>
-      <div className="grid grid-cols-5 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-4">
         {items.map((p) => (
           <ProductCard key={p._id} product={p} />
         ))}

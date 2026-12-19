@@ -63,10 +63,10 @@ export default function RidersPage() {
           <div className="p-8 text-center text-sm text-brand-500">No riders found.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Code</th>
+                  <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">Code</th>
                   <th className="px-4 py-3 font-medium">Rider</th>
                   <th className="px-4 py-3 font-medium">City / Store</th>
                   <th className="px-4 py-3 font-medium">Status</th>
@@ -79,7 +79,7 @@ export default function RidersPage() {
               <tbody className="divide-y divide-brand-100">
                 {riders.map((r) => (
                   <tr key={r._id} className="hover:bg-brand-50/50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">{r.riderCode}</td>
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono text-xs font-semibold">{r.riderCode}</td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-brand-900">{r.name}</div>
                       <div className="text-xs text-brand-500">{r.phone} · {r.vehicleType.toUpperCase()}</div>

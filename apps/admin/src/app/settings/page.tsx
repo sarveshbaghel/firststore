@@ -38,10 +38,10 @@ export default function SettingsPage() {
           <div className="p-8 text-center text-sm text-slate-500">No audit events recorded yet.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Time</th>
+                  <th className="sticky left-0 bg-slate-50 z-10 px-4 py-3 font-medium">Time</th>
                   <th className="px-4 py-3 font-medium">Actor</th>
                   <th className="px-4 py-3 font-medium">Role</th>
                   <th className="px-4 py-3 font-medium">Event</th>
@@ -52,7 +52,7 @@ export default function SettingsPage() {
               <tbody className="divide-y divide-slate-100">
                 {logs.map((l) => (
                   <tr key={l._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 text-xs text-slate-500">
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 text-xs text-slate-500">
                       {formatISTDateTime(l.createdAt)}
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-900">{l.actorName}</td>

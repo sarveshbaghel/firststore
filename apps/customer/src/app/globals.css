@@ -13,8 +13,10 @@
   --color-border: #E5E7EB;
 }
 
+html,
 body {
   background-color: var(--color-background);
   color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }

@@ -37,10 +37,10 @@ export default function CataloguePage() {
           <div className="p-8 text-center text-sm text-slate-500">No products in catalogue yet.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <table className="w-full text-sm text-left whitespace-nowrap">
+              <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">SKU</th>
+                  <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">SKU</th>
                   <th className="px-4 py-3 font-medium">Product</th>
                   <th className="px-4 py-3 font-medium">Category</th>
                   <th className="px-4 py-3 font-medium">Pack</th>
@@ -50,10 +50,10 @@ export default function CataloguePage() {
                   <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100">
                 {products.map((p) => (
-                  <tr key={p._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">{p.sku}</td>
+                  <tr key={p._id} className="hover:bg-brand-50/50">
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono text-xs font-semibold">{p.sku}</td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-900">{p.name}</div>
                       <div className="text-xs text-slate-500">{p.brand}</div>

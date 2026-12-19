@@ -26,6 +26,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   LogOut,
+  Menu,
+  X,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 
@@ -69,12 +72,14 @@ export function AdminShell({
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [cityFilter, setCityFilter] = useState('All Cities');
   const [searchQuery, setSearchQuery] = useState('');
 
   if (loading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-brand-50">
+      <div className="min-h-dvh flex items-center justify-center bg-brand-50">
         <div className="animate-pulse text-sm text-brand-500 font-medium">
           Loading FirstStore Admin...
         </div>
@@ -85,28 +90,99 @@ export function AdminShell({
   const visibleModules = ADMIN_MODULES.filter((mod) => hasModuleAccess(user.role, mod));
 
   return (
-    <div className="min-h-screen flex bg-brand-50 text-brand-900">
-      {/* Espresso Sidebar (#3E362E) */}
-      <aside
-        className={`${
-          collapsed ? 'w-16' : 'w-64'
-        } bg-brand-900 text-brand-100 flex flex-col transition-all duration-200 shrink-0`}
-      >
-        <div className="h-16 flex items-center justify-between px-4 border-b border-brand-800">
-          {!collapsed && (
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white shadow-sm">
-                FS
+    <div className="min-h-dvh flex bg-brand-50 text-brand-900 overflow-x-hidden">
+      {/* Mobile Off-Canvas Drawer (< 640px) */}
+      {mobileDrawerOpen && (
+        <div className="fixed inset-0 z-50 sm:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-brand-900 text-brand-100 flex flex-col h-full z-10 shadow-xl">
+            <div className="h-16 flex items-center justify-between px-4 border-b border-brand-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white">
+                  FS
+                </div>
+                <span className="font-semibold tracking-tight text-white">FirstStore</span>
               </div>
-              <span className="font-semibold tracking-tight text-white">FirstStore</span>
+              <button
+                onClick={() => setMobileDrawerOpen(false)}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-brand-800 text-brand-300"
+                aria-label="Close navigation"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          )}
+            <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
+              {visibleModules.map((mod) => {
+                const Icon = MODULE_ICONS[mod];
+                const href = MODULE_ROUTES[mod];
+                const base = href.split('?')[0];
+                const active = base === '/' ? pathname === '/' : pathname.startsWith(base);
+                return (
+                  <Link
+                    key={mod}
+                    href={href}
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className={`min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                      active
+                        ? 'bg-brand-600 text-white'
+                        : 'text-brand-200 hover:bg-brand-800 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{MODULE_LABELS[mod]}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="p-3 border-t border-brand-800 text-xs text-brand-300">
+              <div className="mb-2">
+                <div className="font-medium text-white truncate">{user.name}</div>
+                <div className="uppercase tracking-wider text-[10px] text-brand-400">
+                  {user.role.replace(/_/g, ' ')}
+                </div>
+              </div>
+              <button
+                onClick={logout}
+                className="w-full min-h-[44px] flex items-center gap-2 px-2 py-2 rounded hover:bg-brand-800 text-brand-200"
+              >
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span>Log out</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Tablet Icon Rail (640px-1023px) & Desktop Persistent Sidebar (1024px+) */}
+      <aside
+        className={`hidden sm:flex flex-col bg-brand-900 text-brand-100 transition-all duration-200 shrink-0 ${
+          collapsed ? 'w-16' : 'w-16 lg:w-64'
+        }`}
+      >
+        <div className="h-16 flex items-center justify-between px-3 lg:px-4 border-b border-brand-800">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white shrink-0">
+              FS
+            </div>
+            {!collapsed && (
+              <span className="hidden lg:inline font-semibold tracking-tight text-white">
+                FirstStore
+              </span>
+            )}
+          </div>
           <button
             onClick={() => setCollapsed((c) => !c)}
-            className="p-1.5 rounded-md hover:bg-brand-800 text-brand-300 hover:text-white"
+            className="hidden lg:flex min-w-[36px] min-h-[36px] items-center justify-center rounded-md hover:bg-brand-800 text-brand-300 hover:text-white"
             aria-label="Toggle sidebar"
           >
-            {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            {collapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
           </button>
         </div>
 
@@ -122,14 +198,16 @@ export function AdminShell({
                 key={mod}
                 href={href}
                 title={MODULE_LABELS[mod]}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`min-h-[44px] flex items-center justify-center lg:justify-start gap-3 px-2 lg:px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   active
                     ? 'bg-brand-600 text-white shadow-sm'
                     : 'text-brand-200 hover:bg-brand-800 hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="truncate">{MODULE_LABELS[mod]}</span>}
+                {!collapsed && (
+                  <span className="hidden lg:inline truncate">{MODULE_LABELS[mod]}</span>
+                )}
               </Link>
             );
           })}
@@ -137,7 +215,7 @@ export function AdminShell({
 
         <div className="p-3 border-t border-brand-800 text-xs text-brand-300">
           {!collapsed && (
-            <div className="mb-2">
+            <div className="hidden lg:block mb-2">
               <div className="font-medium text-white truncate">{user.name}</div>
               <div className="uppercase tracking-wider text-[10px] text-brand-400">
                 {user.role.replace(/_/g, ' ')}
@@ -146,53 +224,102 @@ export function AdminShell({
           )}
           <button
             onClick={logout}
-            className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-brand-800 text-brand-200 hover:text-white"
+            title="Log out"
+            className="w-full min-h-[44px] flex items-center justify-center lg:justify-start gap-2 px-2 py-2 rounded hover:bg-brand-800 text-brand-200 hover:text-white"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            {!collapsed && <span>Log out</span>}
+            {!collapsed && <span className="hidden lg:inline">Log out</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-brand-200 px-6 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 flex-1 max-w-xl">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-brand-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search order ID, phone, store code, SKU..."
-                className="w-full pl-9 pr-3 py-1.5 text-sm border border-brand-200 rounded-lg bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-600"
-              />
-            </div>
-            <select
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
-              className="text-sm border border-brand-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600"
+        <header className="bg-white border-b border-brand-200 px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex flex-wrap items-center justify-between gap-2 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+            <button
+              onClick={() => setMobileDrawerOpen(true)}
+              className="sm:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-brand-200 text-brand-900"
+              aria-label="Open menu"
             >
-              <option>All Cities</option>
-              <option>Jaipur</option>
-              <option>Indore</option>
-              <option>Surat</option>
-            </select>
+              <Menu className="w-5 h-5" />
+            </button>
+
+            {/* Desktop/Tablet Inline Search & City Filter */}
+            <div className="hidden sm:flex items-center gap-3 flex-1 max-w-xl">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-brand-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search order ID, phone, store code, SKU..."
+                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-base sm:text-sm border border-brand-200 rounded-lg bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-600"
+                />
+              </div>
+              <select
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+                className="min-h-[40px] text-base sm:text-sm border border-brand-200 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600"
+              >
+                <option>All Cities</option>
+                <option>Jaipur</option>
+                <option>Indore</option>
+                <option>Surat</option>
+              </select>
+            </div>
+
+            <span className="sm:hidden font-bold text-brand-900 truncate">FirstStore Admin</span>
           </div>
 
-          <button
-            className="relative p-2 rounded-lg hover:bg-brand-100 text-brand-700"
-            aria-label="Notifications"
-          >
-            <Bell className="w-5 h-5" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-brand-600" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setShowMobileFilters((v) => !v)}
+              className="sm:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-brand-200 text-brand-700"
+              aria-label="Toggle search and filters"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+            <button
+              className="relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg hover:bg-brand-100 text-brand-700"
+              aria-label="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-brand-600" />
+            </button>
+          </div>
+
+          {/* Mobile Collapsible Search/Filter Bar */}
+          {showMobileFilters && (
+            <div className="w-full sm:hidden flex flex-col gap-2 pt-2 border-t border-brand-100">
+              <div className="relative">
+                <Search className="w-4 h-4 text-brand-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search order ID, phone, store..."
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base border border-brand-200 rounded-lg bg-brand-50"
+                />
+              </div>
+              <select
+                value={cityFilter}
+                onChange={(e) => setCityFilter(e.target.value)}
+                className="w-full min-h-[44px] text-base border border-brand-200 rounded-lg px-3 py-2 bg-white"
+              >
+                <option>All Cities</option>
+                <option>Jaipur</option>
+                <option>Indore</option>
+                <option>Surat</option>
+              </select>
+            </div>
+          )}
         </header>
 
-        <main className="flex-1 p-6 overflow-y-auto">
-          <div className="flex items-center justify-between mb-6">
-            <h1 className="text-2xl font-semibold text-brand-900">{title}</h1>
-            {actions && <div className="flex items-center gap-3">{actions}</div>}
+        <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 sm:mb-6">
+            <h1 className="text-xl sm:text-2xl font-semibold text-brand-900">{title}</h1>
+            {actions && <div className="flex flex-wrap items-center gap-2 sm:gap-3">{actions}</div>}
           </div>
           {children}
         </main>

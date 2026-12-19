@@ -71,21 +71,22 @@ export default function PromotionsPage() {
       }
     >
       <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
-            <tr>
-              <th className="px-4 py-3 font-medium">Code</th>
-              <th className="px-4 py-3 font-medium">Type</th>
-              <th className="px-4 py-3 font-medium">Value</th>
-              <th className="px-4 py-3 font-medium">Min Cart</th>
-              <th className="px-4 py-3 font-medium">Redemptions</th>
-              <th className="px-4 py-3 font-medium">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-brand-100">
-            {coupons.map((c) => (
-              <tr key={c._id} className="hover:bg-brand-50/50">
-                <td className="px-4 py-3 font-mono font-bold text-brand-900">{c.code}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left whitespace-nowrap">
+            <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
+              <tr>
+                <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">Code</th>
+                <th className="px-4 py-3 font-medium">Type</th>
+                <th className="px-4 py-3 font-medium">Value</th>
+                <th className="px-4 py-3 font-medium">Min Cart</th>
+                <th className="px-4 py-3 font-medium">Redemptions</th>
+                <th className="px-4 py-3 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-brand-100">
+              {coupons.map((c) => (
+                <tr key={c._id} className="hover:bg-brand-50/50">
+                  <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono font-bold text-brand-900">{c.code}</td>
                 <td className="px-4 py-3 uppercase text-xs">{c.type.replace('_', ' ')}</td>
                 <td className="px-4 py-3">{c.type === 'percent' ? `${c.value}%` : formatINR(c.value)}</td>
                 <td className="px-4 py-3">{formatINR(c.minCartValue)}</td>
@@ -103,27 +104,28 @@ export default function PromotionsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+          </table>
+        </div>
       </div>
 
       {showAdd && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-brand-200">
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-5 sm:p-6 shadow-xl border border-brand-200 max-h-[90dvh] overflow-y-auto">
             <h2 className="text-lg font-semibold mb-4">Create Coupon</h2>
             {error && <div className="mb-3 p-2 bg-rose-50 text-rose-700 text-xs rounded">{error}</div>}
-            <form onSubmit={handleCreate} className="space-y-3 text-sm">
+            <form onSubmit={handleCreate} className="space-y-3 text-base sm:text-sm">
               <input
                 required
                 placeholder="Code (e.g. FESTIVE50)"
                 value={form.code}
                 onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 border border-brand-200 rounded-lg font-mono"
+                className="w-full min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg font-mono"
               />
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
                   value={form.type}
                   onChange={(e) => setForm({ ...form, type: e.target.value })}
-                  className="px-3 py-2 border border-brand-200 rounded-lg bg-white"
+                  className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg bg-white"
                 >
                   <option value="flat">Flat ₹</option>
                   <option value="percent">Percent %</option>
@@ -134,28 +136,28 @@ export default function PromotionsPage() {
                   required
                   value={form.value}
                   onChange={(e) => setForm({ ...form, value: Number(e.target.value) })}
-                  className="px-3 py-2 border border-brand-200 rounded-lg"
+                  className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
                   type="date"
                   value={form.validFrom}
                   onChange={(e) => setForm({ ...form, validFrom: e.target.value })}
-                  className="px-3 py-2 border border-brand-200 rounded-lg"
+                  className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
                 />
                 <input
                   type="date"
                   value={form.validTo}
                   onChange={(e) => setForm({ ...form, validTo: e.target.value })}
-                  className="px-3 py-2 border border-brand-200 rounded-lg"
+                  className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 border rounded-lg">
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowAdd(false)} className="min-h-[44px] px-4 py-2 border rounded-lg">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 bg-brand-600 text-white rounded-lg font-medium">
+                <button type="submit" className="min-h-[44px] px-4 py-2 bg-brand-600 text-white rounded-lg font-medium">
                   Save Coupon
                 </button>
               </div>

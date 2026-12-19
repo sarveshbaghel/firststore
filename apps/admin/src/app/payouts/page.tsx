@@ -76,10 +76,10 @@ export default function PayoutsPage() {
           <div className="p-8 text-center text-sm text-brand-500">No settlement batches yet.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full text-sm text-left whitespace-nowrap">
               <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Batch</th>
+                  <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">Batch</th>
                   <th className="px-4 py-3 font-medium">Franchise</th>
                   <th className="px-4 py-3 font-medium">Orders</th>
                   <th className="px-4 py-3 font-medium">Gross Sales</th>
@@ -93,7 +93,7 @@ export default function PayoutsPage() {
               <tbody className="divide-y divide-brand-100">
                 {items.map((s) => (
                   <tr key={s._id} className="hover:bg-brand-50/50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">{s.batchNumber}</td>
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono text-xs font-semibold">{s.batchNumber}</td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-brand-900">
                         {s.franchiseId?.businessName ?? '—'}

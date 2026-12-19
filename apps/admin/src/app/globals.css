@@ -2,8 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
 body {
   background-color: #FAF7F4;
   color: #3E362E;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }

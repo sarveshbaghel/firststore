@@ -93,29 +93,29 @@ export default function FranchisesPage() {
       actions={
         <button
           onClick={() => setShowAdd(true)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
+          className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium"
         >
           <Plus className="w-4 h-4" />
           Add Franchise
         </button>
       }
     >
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div className="p-4 border-b border-slate-200 flex flex-wrap gap-3 items-center">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
+        <div className="p-4 border-b border-brand-200 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-brand-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search owner, business, code, phone..."
-              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-200 rounded-lg"
+              className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-sm border border-brand-200 rounded-lg"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-sm border border-slate-200 rounded-lg px-3 py-1.5 bg-white"
+            className="min-h-[44px] text-base sm:text-sm border border-brand-200 rounded-lg px-3 py-2 bg-white"
           >
             <option value="">All Statuses</option>
             <option value="lead">Lead</option>
@@ -133,10 +133,10 @@ export default function FranchisesPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <table className="w-full text-sm text-left whitespace-nowrap">
+              <thead className="bg-brand-50 text-brand-700 border-b border-brand-200">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Code</th>
+                  <th className="sticky left-0 bg-brand-50 z-10 px-4 py-3 font-medium">Code</th>
                   <th className="px-4 py-3 font-medium">Owner & Business</th>
                   <th className="px-4 py-3 font-medium">Phone</th>
                   <th className="px-4 py-3 font-medium">City / Region</th>
@@ -145,10 +145,10 @@ export default function FranchisesPage() {
                   <th className="px-4 py-3 font-medium">Created</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-brand-100">
                 {items.map((f) => (
-                  <tr key={f._id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-700">
+                  <tr key={f._id} className="hover:bg-brand-50/50">
+                    <td className="sticky left-0 bg-white z-10 px-4 py-3 font-mono text-xs font-semibold text-brand-900">
                       {f.franchiseCode}
                     </td>
                     <td className="px-4 py-3">
@@ -176,30 +176,30 @@ export default function FranchisesPage() {
         )}
       </div>
 
-      {/* Add Franchise Modal */}
+      {/* Add Franchise Modal (Bottom sheet on mobile, centered on sm+) */}
       {showAdd && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-slate-900 mb-4">Onboard New Franchise</h2>
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl w-full sm:max-w-lg p-5 sm:p-6 shadow-xl max-h-[90dvh] overflow-y-auto">
+            <h2 className="text-lg font-semibold text-brand-900 mb-4">Onboard New Franchise</h2>
             {formError && (
               <div className="mb-3 p-2.5 rounded-lg bg-rose-50 text-rose-700 text-xs border border-rose-200">
                 {formError}
               </div>
             )}
-            <form onSubmit={handleCreate} className="grid grid-cols-2 gap-3 text-sm">
+            <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-base sm:text-sm">
               <input
                 required
                 placeholder="Owner Full Name"
                 value={form.ownerName}
                 onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
-                className="col-span-2 px-3 py-2 border border-slate-300 rounded-lg"
+                className="sm:col-span-2 min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <input
                 required
                 placeholder="10-digit Phone"
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <input
                 required
@@ -207,19 +207,19 @@ export default function FranchisesPage() {
                 placeholder="Email"
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <input
                 required
                 placeholder="Business Name"
                 value={form.businessName}
                 onChange={(e) => setForm({ ...form, businessName: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <select
                 value={form.businessType}
                 onChange={(e) => setForm({ ...form, businessType: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg bg-white"
               >
                 <option value="proprietorship">Proprietorship</option>
                 <option value="partnership">Partnership</option>
@@ -230,39 +230,39 @@ export default function FranchisesPage() {
                 placeholder="City"
                 value={form.city}
                 onChange={(e) => setForm({ ...form, city: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <input
                 required
                 placeholder="Region / State"
                 value={form.region}
                 onChange={(e) => setForm({ ...form, region: e.target.value })}
-                className="px-3 py-2 border border-slate-300 rounded-lg"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg"
               />
               <input
                 required
                 placeholder="PAN (e.g. ABCDE1234F)"
                 value={form.pan}
                 onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })}
-                className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg font-mono"
               />
               <input
                 placeholder="GSTIN (optional)"
                 value={form.gstNumber}
                 onChange={(e) => setForm({ ...form, gstNumber: e.target.value.toUpperCase() })}
-                className="px-3 py-2 border border-slate-300 rounded-lg font-mono"
+                className="min-h-[44px] px-3 py-2 border border-brand-200 rounded-lg font-mono"
               />
-              <div className="col-span-2 flex justify-end gap-2 mt-3">
+              <div className="sm:col-span-2 flex flex-col-reverse sm:flex-row justify-end gap-2 mt-3">
                 <button
                   type="button"
                   onClick={() => setShowAdd(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700"
+                  className="min-h-[44px] px-4 py-2 rounded-lg border border-brand-200 text-brand-700"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-brand-600 text-white font-medium"
+                  className="min-h-[44px] px-4 py-2 rounded-lg bg-brand-600 text-white font-medium"
                 >
                   Save Lead
                 </button>

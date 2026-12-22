@@ -80,6 +80,39 @@ router.get('/serviceable', async (req, res, next) => {
   }
 });
 
+router.post(
+  '/city-pause',
+  requireAuth,
+  requireModule('franchises', true),
+  validate({
+    body: z.object({
+      city: z.string().trim().min(2),
+      paused: z.boolean(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const nextStatus = req.body.paused ? 'closed' : 'open';
+      const result = await Store.updateMany(
+        { city: req.body.city, status: { $in: ['open', 'busy', 'closed'] } },
+        { $set: { status: nextStatus } }
+      );
+      await recordAudit({
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+        actorRole: req.user!.role,
+        event: req.body.paused ? 'city_paused' : 'city_resumed',
+        objectType: 'Store',
+        after: { city: req.body.city, status: nextStatus, modifiedCount: result.modifiedCount },
+        req,
+      });
+      res.json({ city: req.body.city, status: nextStatus, modifiedCount: result.modifiedCount });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.get('/', requireAuth, requireModule('franchises'), async (req, res, next) => {
   try {
     const filter: Record<string, unknown> = {};

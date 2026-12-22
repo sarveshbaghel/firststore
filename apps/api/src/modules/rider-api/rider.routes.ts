@@ -11,11 +11,14 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 import { validate } from '../../middleware/validate';
 import { encryptSensitive } from '../../utils/crypto';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
+import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 import { withTransaction } from '../../utils/dbTx';
 import { Order } from '../../models/Order';
 import { Rider } from '../../models/Rider';
 import { Store } from '../../models/Store';
 import { CodLedgerEntry, RiderEarning, RiderOffer, SosIncident } from '../../models/RiderOps';
+import { RiderShiftBooking } from '../../models/PartnerOps';
+import { storageProvider } from '../../services/storageProvider';
 import { getIO } from '../../realtime/socket';
 import {
   assertTransition,
@@ -257,6 +260,66 @@ router.post(
         };
       });
       res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/firebase',
+  authLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      if (!fb.phone) {
+        return next(Errors.badRequest('Firebase phone verification is required for Rider login'));
+      }
+      let rider = await Rider.findOne({ phone: fb.phone });
+      if (!rider) {
+        const count = await Rider.countDocuments();
+        rider = await Rider.create({
+          riderCode: `RDR-${100001 + count}`,
+          name: fb.name || `Rider ${fb.phone.slice(-4)}`,
+          phone: fb.phone,
+          city: 'Jaipur',
+          status: 'pending_kyc',
+        });
+      }
+
+      if (['blocked', 'left'].includes(rider.status)) {
+        return next(
+          Errors.forbidden(
+            rider.blockReason || rider.statusReason || `Your rider account is ${rider.status}. Contact support.`
+          )
+        );
+      }
+
+      const { accessToken: token, refreshToken } = await issueTokenPair(rider.id, 'rider', {
+        id: rider.id,
+        phone: rider.phone,
+        name: rider.name,
+        riderCode: rider.riderCode,
+        type: 'rider',
+      });
+
+      res.json({
+        accessToken: token,
+        refreshToken,
+        rider: {
+          id: rider.id,
+          riderCode: rider.riderCode,
+          name: rider.name,
+          phone: rider.phone,
+          city: rider.city,
+          status: rider.status,
+          statusReason: rider.statusReason,
+          isOnline: rider.isOnline,
+          cashHeld: rider.cashHeld,
+          rating: rider.rating,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -1190,6 +1253,7 @@ router.post(
       depositedTo: z.string().trim().min(2).max(80),
       reference: z.string().trim().max(80).optional(),
       note: z.string().trim().max(200).optional(),
+      proofPhoto: z.string().optional(),
     }),
   }),
   async (req, res, next) => {
@@ -1200,13 +1264,19 @@ router.post(
         return next(Errors.badRequest(`Deposit amount cannot exceed cash held (₹${rider.cashHeld})`));
       }
 
+      let proofRef = req.body.reference;
+      if (req.body.proofPhoto && req.body.proofPhoto.startsWith('data:')) {
+        const stored = await storageProvider.putDataUrl(req.body.proofPhoto, `cod-${rider.riderCode}`);
+        proofRef = storageProvider.getSignedPath(stored.key, 3600);
+      }
+
       const entry = await CodLedgerEntry.create({
         riderId: rider._id,
         type: 'deposit_requested',
         amount: req.body.amount,
         balanceAfter: rider.cashHeld, // Does NOT reduce cashHeld until Partner/Admin confirms
         depositedTo: req.body.depositedTo,
-        reference: req.body.reference,
+        reference: proofRef,
         note: req.body.note,
       });
 
@@ -1270,5 +1340,61 @@ router.post(
     }
   }
 );
+
+router.get('/shifts', requireRiderAuth, async (req, res, next) => {
+  try {
+    const items = await RiderShiftBooking.find({ riderId: req.rider!.id, status: 'booked' })
+      .sort({ date: 1 })
+      .limit(30)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/shifts',
+  requireRiderAuth,
+  validate({
+    body: z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      slot: z.enum(['07:00-11:00', '11:00-15:00', '15:00-19:00', '19:00-23:00']),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const booking = await RiderShiftBooking.findOneAndUpdate(
+        { riderId: req.rider!.id, date: req.body.date, slot: req.body.slot },
+        { $set: { status: 'booked' } },
+        { upsert: true, new: true }
+      );
+      res.status(201).json({ booking });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/demand-heatmap', requireRiderAuth, async (_req, res, next) => {
+  try {
+    const stores = await Store.find({ status: { $in: ['open', 'busy'] } })
+      .select('name city location activeOrderCount')
+      .limit(20)
+      .lean();
+    const zones = stores.map((s) => ({
+      storeId: s._id.toString(),
+      name: s.name,
+      city: s.city,
+      lat: s.location.coordinates[1],
+      lng: s.location.coordinates[0],
+      demandLevel: (s.activeOrderCount || 0) >= 8 ? 'high' : (s.activeOrderCount || 0) >= 3 ? 'medium' : 'normal',
+      activeOrders: s.activeOrderCount || 0,
+    }));
+    res.json({ zones });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

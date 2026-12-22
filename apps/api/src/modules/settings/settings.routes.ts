@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { CitySetting, AppConfig } from '../../models/PlatformSettings';
+import { BreachLog, ConsentRecord } from '../../models/Compliance';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { recordAudit } from '../../utils/audit';
@@ -94,6 +95,49 @@ router.patch(
       });
 
       res.json({ config });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/compliance', requireAuth, requireModule('settings'), async (_req, res, next) => {
+  try {
+    const [config, breaches, consentCount] = await Promise.all([
+      AppConfig.findOne({ key: 'global' }).lean(),
+      BreachLog.find().sort({ createdAt: -1 }).limit(50).lean(),
+      ConsentRecord.countDocuments(),
+    ]);
+    res.json({
+      legalEntityName: config?.legalEntityName,
+      grievanceOfficer: config?.grievanceOfficer,
+      consentCount,
+      breaches,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/breach-log',
+  requireAuth,
+  requireModule('settings', true),
+  validate({
+    body: z.object({
+      title: z.string().min(3),
+      severity: z.enum(['low', 'medium', 'high', 'critical']),
+      affectedCount: z.number().int().min(0).default(0),
+      notes: z.string().min(3),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const breach = await BreachLog.create({
+        ...req.body,
+        loggedBy: req.user!.name,
+      });
+      res.status(201).json({ breach });
     } catch (err) {
       next(err);
     }

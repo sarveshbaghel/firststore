@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { API_BASE, CustomerProfile, useCustomer } from '@/lib/customer-context';
+import { signInWithGoogleFirebase } from '@/lib/firebase';
 
 export function OtpLoginModal({
   open,
@@ -87,6 +88,28 @@ export function OtpLoginModal({
     }
   }
 
+  async function handleGoogleFirebase() {
+    setError(null);
+    setLoading(true);
+    try {
+      const idToken = await signInWithGoogleFirebase();
+      const res = await fetch(`${API_BASE}/customer/auth/firebase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Firebase login failed');
+      setAuth(data.accessToken, data.customer as CustomerProfile);
+      onSuccess?.();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Firebase login failed');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     const token = localStorage.getItem('fs_customer_token');
@@ -165,6 +188,14 @@ export function OtpLoginModal({
               className="w-full py-3 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-brand-200 text-white font-semibold text-sm"
             >
               {loading ? 'Sending OTP...' : 'Continue'}
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleGoogleFirebase}
+              className="w-full min-h-[44px] py-2.5 rounded-xl border border-brand-200 hover:bg-brand-50 text-brand-900 font-semibold text-sm"
+            >
+              Continue with Google (Firebase)
             </button>
           </form>
         )}

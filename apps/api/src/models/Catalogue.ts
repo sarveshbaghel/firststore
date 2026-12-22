@@ -48,6 +48,7 @@ export interface IProduct extends Document {
   unit: string;
   mrp: number;
   sellingPrice: number;
+  lowestPrice30d?: number;
   gstPercent: (typeof GST_SLABS)[number];
   hsnCode?: string;
   images: string[];
@@ -88,6 +89,7 @@ const productSchema = new Schema<IProduct>(
     unit: { type: String, required: true, trim: true },
     mrp: { type: Number, required: true, min: 0.01 },
     sellingPrice: { type: Number, required: true, min: 0.01 },
+    lowestPrice30d: { type: Number, min: 0.01 },
     gstPercent: { type: Number, enum: GST_SLABS, required: true },
     hsnCode: { type: String, trim: true },
     images: { type: [String], default: [] },

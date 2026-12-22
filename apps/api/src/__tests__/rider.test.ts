@@ -29,6 +29,7 @@ let rider2Token = '';
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   await connectDB(mongoServer.getUri());
+  await Rider.syncIndexes();
 
   const franchise = await Franchise.create({
     franchiseCode: 'FRN-T01',

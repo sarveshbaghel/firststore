@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Bike, Phone, ShieldCheck } from 'lucide-react';
 import { riderFetch } from '../../lib/api';
 import { useRider } from '../../lib/rider-context';
+import { sendFirebasePhoneOtp } from '../../lib/firebase';
+import type { ConfirmationResult } from 'firebase/auth';
 
 export default function RiderLoginPage() {
   const router = useRouter();
@@ -15,6 +17,7 @@ export default function RiderLoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [resendIn, setResendIn] = useState(0);
   const [devOtpHint, setDevOtpHint] = useState('');
+  const [fbConfirm, setFbConfirm] = useState<ConfirmationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -30,10 +33,21 @@ export default function RiderLoginPage() {
     setError('');
     setBusy(true);
     try {
+      try {
+        const confirmation = await sendFirebasePhoneOtp(phone.trim(), 'rider-recaptcha');
+        setFbConfirm(confirmation);
+        setOtpSent(true);
+        setResendIn(30);
+        setDevOtpHint('Sent via Firebase SMS');
+        return;
+      } catch {
+        // Fallback to backend OTP if Firebase Phone Auth is not enabled for this domain/number
+      }
       const res = await riderFetch<{ sent: boolean; devOtp?: string }>('/v1/rider/auth/send-otp', {
         method: 'POST',
         body: JSON.stringify({ phone: phone.trim() }),
       });
+      setFbConfirm(null);
       setOtpSent(true);
       setResendIn(30);
       if (res.devOtp) setDevOtpHint(res.devOtp);
@@ -50,6 +64,21 @@ export default function RiderLoginPage() {
     setError('');
     setBusy(true);
     try {
+      if (fbConfirm) {
+        const cred = await fbConfirm.confirm(otp.trim());
+        const idToken = await cred.user.getIdToken();
+        const res = await riderFetch<{ accessToken: string; rider: { status: string } }>(
+          '/v1/rider/auth/firebase',
+          { method: 'POST', body: JSON.stringify({ idToken }) }
+        );
+        await loginWithToken(res.accessToken);
+        if (res.rider.status === 'pending_kyc' || res.rider.status === 'rejected') {
+          router.replace('/onboarding');
+        } else {
+          router.replace('/');
+        }
+        return;
+      }
       const res = await riderFetch<{ accessToken: string; rider: { status: string } }>(
         '/v1/rider/auth/login',
         {
@@ -155,6 +184,7 @@ export default function RiderLoginPage() {
           </button>
         </form>
 
+        <div id="rider-recaptcha" />
         {process.env.NODE_ENV !== 'production' && (
           <div className="rounded-xl bg-background border border-border p-3 text-xs text-text-secondary space-y-1">
             <p className="font-semibold text-text-primary">Seeded Dev Riders (OTP: 123456)</p>

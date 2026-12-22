@@ -140,6 +140,11 @@ router.patch(
         if (!['finance', 'super_admin'].includes(req.user!.role)) {
           return next(Errors.forbidden('Only Finance or Super Admin can process refunds'));
         }
+        if (refund.amount > 2000 && refund.approvedBy?.startsWith(req.user!.name)) {
+          return next(
+            Errors.forbidden('Maker-checker: a different admin must process refunds above ₹2,000')
+          );
+        }
         refund.status = 'processed';
         if (refund.destination === 'original_method') {
           const ord = await Order.findById(refund.orderId);

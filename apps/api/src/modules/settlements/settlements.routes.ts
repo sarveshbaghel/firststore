@@ -6,6 +6,8 @@ import { Franchise } from '../../models/Franchise';
 import { Store } from '../../models/Store';
 import { Order } from '../../models/Order';
 import { Refund } from '../../models/Refund';
+import { Rider } from '../../models/Rider';
+import { computeCodLedgerBalance } from '../../models/RiderOps';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { idempotencyGuard } from '../../middleware/idempotency';
@@ -13,6 +15,49 @@ import { Errors } from '../../utils/errors';
 import { recordAudit } from '../../utils/audit';
 
 const router = Router();
+
+router.get('/reconciliation', requireAuth, requireModule('payouts'), async (_req, res, next) => {
+  try {
+    const [riders, settlements] = await Promise.all([
+      Rider.find().select('riderCode name cashHeld').limit(100).lean(),
+      Settlement.find().sort({ createdAt: -1 }).limit(50).lean(),
+    ]);
+
+    const codMismatches = [];
+    for (const r of riders) {
+      const ledgerBalance = await computeCodLedgerBalance(r._id);
+      if (r.cashHeld !== ledgerBalance) {
+        codMismatches.push({
+          type: 'COD_BALANCE_MISMATCH',
+          riderId: r._id,
+          riderCode: r.riderCode,
+          name: r.name,
+          cashHeld: r.cashHeld,
+          ledgerBalance,
+        });
+      }
+    }
+
+    const settlementMismatches = settlements
+      .filter((s) => {
+        const expected = Math.max(0, s.grossSales - s.platformFee - s.refunds - s.penalties + s.incentives);
+        return Math.abs(expected - s.netPayable) > 1;
+      })
+      .map((s) => ({
+        type: 'SETTLEMENT_MATH_MISMATCH',
+        batchNumber: s.batchNumber,
+        netPayable: s.netPayable,
+      }));
+
+    res.json({
+      codMismatches,
+      settlementMismatches,
+      totalMismatches: codMismatches.length + settlementMismatches.length,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/', requireAuth, requireModule('payouts'), async (req, res, next) => {
   try {

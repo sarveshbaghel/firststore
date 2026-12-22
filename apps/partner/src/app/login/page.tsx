@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { KeyRound, Phone, ShieldCheck } from 'lucide-react';
 import { partnerFetch } from '../../lib/api';
 import { PartnerStaff, usePartner } from '../../lib/partner-context';
+import { sendFirebasePhoneOtp } from '../../lib/firebase';
+import type { ConfirmationResult } from 'firebase/auth';
 
 export default function PartnerLoginPage() {
   const router = useRouter();
@@ -16,6 +18,7 @@ export default function PartnerLoginPage() {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [devOtpHint, setDevOtpHint] = useState('');
+  const [fbConfirm, setFbConfirm] = useState<ConfirmationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -24,10 +27,20 @@ export default function PartnerLoginPage() {
     setError('');
     setBusy(true);
     try {
+      try {
+        const confirmation = await sendFirebasePhoneOtp(phone.trim(), 'partner-recaptcha');
+        setFbConfirm(confirmation);
+        setOtpSent(true);
+        setDevOtpHint('Sent via Firebase SMS');
+        return;
+      } catch {
+        // Fallback to backend OTP if Firebase Phone Auth is not enabled for this domain/number
+      }
       const res = await partnerFetch<{ sent: boolean; devOtp?: string }>('/v1/partner/auth/send-otp', {
         method: 'POST',
         body: JSON.stringify({ phone: phone.trim() }),
       });
+      setFbConfirm(null);
       setOtpSent(true);
       if (res.devOtp) setDevOtpHint(res.devOtp);
     } catch (err: any) {
@@ -42,6 +55,17 @@ export default function PartnerLoginPage() {
     setError('');
     setBusy(true);
     try {
+      if (mode === 'otp' && fbConfirm) {
+        const cred = await fbConfirm.confirm(otp.trim());
+        const idToken = await cred.user.getIdToken();
+        const res = await partnerFetch<{ accessToken: string; staff: PartnerStaff }>(
+          '/v1/partner/auth/firebase',
+          { method: 'POST', body: JSON.stringify({ idToken }) }
+        );
+        loginWithToken(res.accessToken, res.staff);
+        router.replace('/');
+        return;
+      }
       const payload =
         mode === 'pin'
           ? { phone: phone.trim(), pin: pin.trim() }
@@ -184,6 +208,7 @@ export default function PartnerLoginPage() {
           </button>
         </form>
 
+        <div id="partner-recaptcha" />
         <div className="rounded-xl bg-background border border-border p-3 text-xs text-text-secondary space-y-1">
           <p className="font-semibold text-text-primary">Demo Store Accounts (PIN: 1234 / OTP: 123456)</p>
           <p>Owner: 9600000001 • Manager: 9600000002 • Picker: 9600000003</p>

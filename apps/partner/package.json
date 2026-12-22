@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@firststore/shared": "*",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.468.0",
     "next": "^15.1.3",
     "react": "^19.0.0",

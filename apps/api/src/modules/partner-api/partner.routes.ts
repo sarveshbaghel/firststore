@@ -8,10 +8,13 @@ import { StaffUser } from '../../models/StaffUser';
 import { Store } from '../../models/Store';
 import { Order } from '../../models/Order';
 import { InventoryItem } from '../../models/InventoryItem';
+import { Product } from '../../models/Catalogue';
+import { AuditLog } from '../../models/AuditLog';
 import { Settlement } from '../../models/Settlement';
 import { Refund } from '../../models/Refund';
 import { Rider } from '../../models/Rider';
 import { CodLedgerEntry } from '../../models/RiderOps';
+import { PartnerDispute } from '../../models/PartnerOps';
 import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
@@ -22,6 +25,7 @@ import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
 import { notificationService } from '../../services/notificationService';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
+import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 
 const router = Router();
 const partnerAuthLimiter = rateLimit({
@@ -152,6 +156,54 @@ router.post(
         };
       });
       res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/firebase',
+  partnerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      if (!fb.phone) {
+        return next(Errors.badRequest('Firebase phone verification is required for Partner login'));
+      }
+      const staff = await StaffUser.findOne({ phone: fb.phone, isActive: true });
+      if (!staff) {
+        return next(Errors.notFound('No active store staff account found for this mobile number'));
+      }
+
+      const stores = await Store.find({ _id: { $in: staff.storeIds } })
+        .select('name code address city status busyExtraMins rating')
+        .lean();
+
+      const { accessToken, refreshToken } = await issueTokenPair(staff.id, 'partner', {
+        id: staff.id,
+        phone: staff.phone,
+        name: staff.name,
+        role: staff.role,
+        franchiseId: staff.franchiseId.toString(),
+        storeIds: staff.storeIds.map((s) => s.toString()),
+        type: 'partner',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        staff: {
+          id: staff.id,
+          name: staff.name,
+          phone: staff.phone,
+          role: staff.role,
+          onDuty: staff.onDuty,
+          franchiseId: staff.franchiseId,
+          stores,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -456,6 +508,39 @@ router.post('/orders/:orderId/pack', requirePartnerAuth, async (req, res, next) 
       return next(Errors.badRequest('Pick or mark unavailable every item before packing'));
     }
 
+    // Stage 4 Compliance: FSSAI shelf-life block (< 45 days or < 30% remaining) + food/non-food split
+    const activeItems = order.items.filter((i) => i.status !== 'removed');
+    const prodIds = activeItems.map((i) => i.productId);
+    const [prods, invs] = await Promise.all([
+      Product.find({ _id: { $in: prodIds } }).select('isFood shelfLifeDays name').lean(),
+      InventoryItem.find({ storeId: order.storeId, productId: { $in: prodIds } })
+        .select('productId expiryDate')
+        .lean(),
+    ]);
+    const prodMap = new Map(prods.map((p) => [p._id.toString(), p]));
+    const invMap = new Map(invs.map((inv) => [inv.productId.toString(), inv]));
+
+    let hasFood = false;
+    let hasNonFood = false;
+    for (const item of activeItems) {
+      const p = prodMap.get(item.productId.toString());
+      if (p?.isFood) hasFood = true;
+      else hasNonFood = true;
+
+      const inv = invMap.get(item.productId.toString());
+      if (inv?.expiryDate) {
+        const daysLeft = (new Date(inv.expiryDate).getTime() - Date.now()) / (24 * 60 * 60 * 1000);
+        const minDays = p?.shelfLifeDays ? Math.max(45, p.shelfLifeDays * 0.3) : 45;
+        if (daysLeft < minDays) {
+          return next(
+            Errors.badRequest(
+              `Shelf-life block: ${p?.name || item.name} has ${Math.max(0, Math.floor(daysLeft))} days left (min ${Math.ceil(minDays)} days)`
+            )
+          );
+        }
+      }
+    }
+
     order.status = 'packed';
     order.timeline.push({ status: 'packed', actor: req.partner!.name, at: new Date() });
     await order.save();
@@ -464,7 +549,7 @@ router.post('/orders/:orderId/pack', requirePartnerAuth, async (req, res, next) 
     getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packed' });
     dispatchOrderToNextRider(order.id).catch((err) => console.error('Dispatch error:', err));
 
-    res.json({ order });
+    res.json({ order, separateBagsRequired: hasFood && hasNonFood });
   } catch (err) {
     next(err);
   }
@@ -777,5 +862,229 @@ router.post('/cod-deposits/:entryId/confirm', requirePartnerAuth, idempotencyGua
     next(err);
   }
 });
+
+/**
+ * Store Settings: Opening Hours, Holidays, Capacity (Stage 3)
+ */
+router.get('/stores/:storeId/settings', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    const store = await Store.findById(storeId)
+      .select('name code address maxOrdersAtOnce openingHours holidayOverrides scheduledCloseTime')
+      .lean();
+    if (!store) return next(Errors.notFound('Store'));
+    res.json({ settings: store });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  '/stores/:storeId/settings',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      maxOrdersAtOnce: z.number().int().min(1).max(100).optional(),
+      scheduledCloseTime: z.string().max(10).optional(),
+      openingHours: z
+        .array(
+          z.object({
+            day: z.number().int().min(0).max(6),
+            openTime: z.string(),
+            closeTime: z.string(),
+            isClosed: z.boolean(),
+          })
+        )
+        .optional(),
+      holidayOverrides: z
+        .array(
+          z.object({
+            date: z.string(),
+            label: z.string(),
+            isClosed: z.boolean(),
+          })
+        )
+        .optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+      if (req.partner!.role === 'picker') return next(Errors.forbidden());
+
+      const store = await Store.findByIdAndUpdate(
+        storeId,
+        { $set: req.body },
+        { new: true }
+      ).select('name code address maxOrdersAtOnce openingHours holidayOverrides scheduledCloseTime');
+      if (!store) return next(Errors.notFound('Store'));
+      res.json({ settings: store });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * Inventory Bulk Upload, 7-Day Expiry, History & Reorder Suggestions (Stage 3)
+ */
+router.post(
+  '/stores/:storeId/inventory/bulk',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      rows: z
+        .array(
+          z.object({
+            sku: z.string().trim().min(1),
+            onHand: z.number().int().min(0),
+            batchNumber: z.string().optional(),
+            expiryDate: z.string().optional(),
+          })
+        )
+        .min(1)
+        .max(200),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+
+      const skus = req.body.rows.map((r: { sku: string }) => r.sku);
+      const products = await Product.find({ sku: { $in: skus } }).select('_id sku').lean();
+      const skuMap = new Map(products.map((p) => [p.sku, p._id]));
+
+      let updated = 0;
+      for (const row of req.body.rows) {
+        const pid = skuMap.get(row.sku);
+        if (!pid) continue;
+        await InventoryItem.updateOne(
+          { storeId, productId: pid },
+          {
+            $set: {
+              onHand: row.onHand,
+              isAvailable: row.onHand > 0,
+              ...(row.batchNumber ? { batchNumber: row.batchNumber } : {}),
+              ...(row.expiryDate ? { expiryDate: new Date(row.expiryDate) } : {}),
+            },
+          }
+        );
+        updated++;
+      }
+
+      res.json({ updated, totalRows: req.body.rows.length });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/stores/:storeId/inventory/expiring', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    const inSevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const items = await InventoryItem.find({
+      storeId,
+      expiryDate: { $lte: inSevenDays, $ne: null },
+      onHand: { $gt: 0 },
+    })
+      .populate('productId', 'sku name brand packSize')
+      .sort({ expiryDate: 1 })
+      .limit(50)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/stores/:storeId/inventory/history', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    const logs = await AuditLog.find({ event: /^partner_inventory_/ })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    res.json({ items: logs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/stores/:storeId/inventory/reorder-suggestions', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    const items = await InventoryItem.find({
+      storeId,
+      $expr: { $lte: [{ $subtract: ['$onHand', '$reserved'] }, '$reorderLevel'] },
+    })
+      .populate('productId', 'sku name brand packSize')
+      .limit(50)
+      .lean();
+    const suggestions = items.map((i) => ({
+      inventoryId: i._id,
+      product: i.productId,
+      available: Math.max(0, i.onHand - i.reserved),
+      reorderLevel: i.reorderLevel,
+      suggestedQty: Math.max(10, i.reorderLevel * 3 - i.onHand),
+    }));
+    res.json({ items: suggestions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Earnings Deduction Disputes (Stage 3)
+ */
+router.get('/stores/:storeId/disputes', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    if (req.partner!.role === 'picker') return next(Errors.forbidden());
+    const items = await PartnerDispute.find({ storeId }).sort({ createdAt: -1 }).limit(50).lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/stores/:storeId/disputes',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      amount: z.number().positive(),
+      reason: z.string().trim().min(3).max(120),
+      note: z.string().trim().min(3).max(500),
+      orderId: z.string().optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+      if (req.partner!.role === 'picker') return next(Errors.forbidden());
+      const dispute = await PartnerDispute.create({
+        storeId,
+        franchiseId: req.partner!.franchiseId,
+        orderId: req.body.orderId || undefined,
+        amount: req.body.amount,
+        reason: req.body.reason,
+        note: req.body.note,
+        createdBy: req.partner!.name,
+      });
+      res.status(201).json({ dispute });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 export default router;

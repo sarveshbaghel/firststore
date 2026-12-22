@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, AdminUserProfile } from '@/lib/auth-context';
+import { signInWithGoogleFirebase } from '@/lib/firebase';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -59,6 +60,24 @@ export default function LoginPage() {
       router.replace('/');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'OTP verification failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleFirebaseGoogleLogin() {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const idToken = await signInWithGoogleFirebase();
+      const res = await apiFetch<{ accessToken: string; user: AdminUserProfile }>('/auth/firebase', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      setSession(res.accessToken, res.user);
+      router.replace('/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Firebase Google sign-in failed');
     } finally {
       setSubmitting(false);
     }
@@ -125,6 +144,14 @@ export default function LoginPage() {
             >
               <Lock className="w-4 h-4" />
               {submitting ? 'Signing in...' : 'Sign in'}
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={handleFirebaseGoogleLogin}
+              className="w-full min-h-[44px] py-2.5 rounded-lg border border-brand-200 hover:bg-brand-50 text-brand-900 font-medium text-sm transition-colors"
+            >
+              Sign in with Google (Firebase)
             </button>
           </form>
         ) : (

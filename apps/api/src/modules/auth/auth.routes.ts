@@ -15,6 +15,7 @@ import {
   revokeRefreshToken,
   rotateRefreshToken,
 } from '../../utils/tokens';
+import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 
 const router = Router();
 
@@ -241,6 +242,63 @@ router.post('/logout', async (req, res, next) => {
     next(err);
   }
 });
+
+router.post(
+  '/firebase',
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      const user = fb.email
+        ? await AdminUser.findOne({ email: fb.email })
+        : fb.phone
+        ? await AdminUser.findOne({ phone: fb.phone })
+        : null;
+
+      if (!user || user.status === 'deactivated') {
+        return next(Errors.forbidden('No active Admin account matches this Firebase user'));
+      }
+
+      user.lastLoginAt = new Date();
+      if (user.status === 'invited') user.status = 'active';
+      await user.save();
+
+      await recordAudit({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        event: 'login_success_firebase',
+        objectType: 'AdminUser',
+        objectId: user.id,
+        req,
+      });
+
+      const tokens = await issueTokenPair(user.id, 'admin', {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        assignedRegions: user.assignedRegions,
+      });
+
+      res.json({
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          phone: user.phone,
+          role: user.role,
+          assignedRegions: user.assignedRegions,
+          mustChangePassword: user.mustChangePassword,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.get('/me', requireAuth, async (req, res, next) => {
   try {

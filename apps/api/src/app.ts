@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import mongoose from 'mongoose';
 import rateLimit from 'express-rate-limit';
 import { corsOrigins, env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
@@ -85,6 +86,15 @@ export function createApp() {
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok', service: 'firststore-api', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/ready', (_req, res) => {
+    const dbReady = mongoose.connection.readyState === 1;
+    res.status(dbReady ? 200 : 503).json({
+      ready: dbReady,
+      mongoState: mongoose.connection.readyState,
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // Admin & Core Routes

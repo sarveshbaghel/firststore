@@ -13,6 +13,9 @@ import { Banner, Coupon } from '../../models/Promotion';
 import { Order } from '../../models/Order';
 import { Refund } from '../../models/Refund';
 import { SupportTicket } from '../../models/SupportTicket';
+import { ConsentRecord } from '../../models/Compliance';
+import { Franchise } from '../../models/Franchise';
+import { ProductReview } from '../../models/Growth';
 import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
@@ -20,6 +23,7 @@ import { requireCustomerAuth } from '../../middleware/auth';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
+import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 import { withTransaction } from '../../utils/dbTx';
 import { paymentProvider } from '../../services/paymentProvider';
 import { storageProvider } from '../../services/storageProvider';
@@ -89,6 +93,63 @@ router.post(
         return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
       });
       res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -205,6 +266,63 @@ router.post(
   }
 );
 
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post('/auth/logout', async (req, res, next) => {
   try {
     if (typeof req.body?.refreshToken === 'string') {
@@ -271,6 +389,63 @@ router.post(
   }
 );
 
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post('/auth/logout', async (req, res, next) => {
   try {
     if (typeof req.body?.refreshToken === 'string') {
@@ -330,6 +505,63 @@ router.post(
         return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
       });
       res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -735,6 +967,63 @@ router.post(
   }
 );
 
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post('/auth/logout', async (req, res, next) => {
   try {
     if (typeof req.body?.refreshToken === 'string') {
@@ -797,6 +1086,19 @@ router.post(
       const customer = await Customer.findById(req.customer!.id);
       if (!customer) return next(Errors.notFound('Customer'));
       if (customer.isBlocked) return next(Errors.forbidden('Your account is blocked'));
+
+      if (req.body.paymentMode === 'cod') {
+        const codRefusals = await Order.countDocuments({
+          customerId: customer._id,
+          status: 'delivery_failed',
+          'deliveryFailure.reason': 'customer_refused',
+        });
+        if (codRefusals >= 3) {
+          return next(
+            Errors.forbidden('COD disabled due to repeated refusals. Please pay online.')
+          );
+        }
+      }
 
       const store = await Store.findById(req.body.storeId);
       if (!store || !['open', 'busy'].includes(store.status)) {
@@ -974,6 +1276,63 @@ router.post(
         return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
       });
       res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/firebase',
+  customerAuthLimiter,
+  validate({ body: z.object({ idToken: z.string().min(20) }) }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      let customer = fb.phone
+        ? await Customer.findOne({ phone: fb.phone })
+        : fb.email
+        ? await Customer.findOne({ email: fb.email })
+        : null;
+
+      if (!customer) {
+        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
+        customer = await Customer.create({
+          name: fb.name || 'FirstStore Customer',
+          phone: fallbackPhone,
+          email: fb.email,
+          city: 'Jaipur',
+          referralCode: `FS${fallbackPhone.slice(-6)}`,
+        });
+      }
+
+      if (customer.isBlocked) {
+        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
+      }
+
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
+
+      res.json({
+        accessToken,
+        refreshToken,
+        isNewUser: customer.name === 'FirstStore Guest',
+        customer: {
+          id: customer.id,
+          name: customer.name,
+          phone: customer.phone,
+          email: customer.email,
+          walletBalance: customer.walletBalance,
+          referralCode: customer.referralCode,
+          language: customer.language,
+          addresses: customer.addresses,
+          notificationPrefs: customer.notificationPrefs,
+        },
+      });
     } catch (err) {
       next(err);
     }
@@ -1221,6 +1580,217 @@ router.post(
 
 router.post('/notify-me', async (req, res) => {
   res.json({ subscribed: true, message: "We'll notify you as soon as this is available!" });
+});
+
+router.post(
+  '/privacy/consent',
+  requireCustomerAuth,
+  validate({ body: z.object({ purpose: z.string().min(2).max(100), granted: z.boolean() }) }),
+  async (req, res, next) => {
+    try {
+      const record = await ConsentRecord.create({
+        subjectId: req.customer!.id,
+        subjectType: 'customer',
+        purpose: req.body.purpose,
+        granted: req.body.granted,
+        ip: req.ip,
+      });
+      res.status(201).json({ consent: record });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/privacy/export', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const [customer, orders, consents] = await Promise.all([
+      Customer.findById(req.customer!.id).select('-pendingOtp').lean(),
+      Order.find({ customerId: req.customer!.id }).select('orderNumber bill status createdAt').lean(),
+      ConsentRecord.find({ subjectId: req.customer!.id, subjectType: 'customer' }).lean(),
+    ]);
+    res.json({ exportedAt: new Date().toISOString(), customer, orders, consents });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/orders/:id/invoice', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id })
+      .populate('storeId', 'name address city franchiseId')
+      .lean();
+    if (!order) return next(Errors.notFound('Order'));
+
+    const storeObj = order.storeId as unknown as {
+      name?: string;
+      address?: string;
+      city?: string;
+      franchiseId?: string;
+    };
+    const franchise = storeObj?.franchiseId
+      ? await Franchise.findById(storeObj.franchiseId).select('businessName gstNumber fssaiNumber').lean()
+      : null;
+
+    res.json({
+      invoice: {
+        invoiceNumber: `INV-${order.orderNumber}`,
+        issuedAt: order.createdAt,
+        sellerName: franchise?.businessName || storeObj?.name || 'FirstStore Partner',
+        sellerGstin: franchise?.gstNumber || 'UNREGISTERED',
+        sellerFssai: franchise?.fssaiNumber || 'PENDING',
+        buyerName: order.customerName,
+        items: order.items.map((i) => ({
+          name: i.name,
+          packSize: i.packSize,
+          qty: i.qty,
+          unitPrice: i.unitPrice,
+          gstPercent: i.gstPercent,
+          lineTotal: i.unitPrice * i.qty,
+        })),
+        bill: order.bill,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/products/:id/reviews', async (req, res, next) => {
+  try {
+    const items = await ProductReview.find({ productId: req.params.id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean();
+    const avgRating =
+      items.length > 0 ? Number((items.reduce((s, r) => s + r.rating, 0) / items.length).toFixed(1)) : 0;
+    res.json({ avgRating, count: items.length, items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/products/:id/reviews',
+  requireCustomerAuth,
+  validate({
+    body: z.object({
+      rating: z.number().int().min(1).max(5),
+      comment: z.string().trim().max(500).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const prod = await Product.findById(req.params.id).lean();
+      if (!prod) return next(Errors.notFound('Product'));
+      const review = await ProductReview.findOneAndUpdate(
+        { productId: prod._id, customerId: req.customer!.id },
+        {
+          $set: {
+            customerName: req.customer!.name,
+            rating: req.body.rating,
+            comment: req.body.comment,
+          },
+        },
+        { upsert: true, new: true }
+      );
+      res.status(201).json({ review });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/delivery-slots', (_req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  res.json({
+    slots: [
+      { id: 'express', label: '10-15 mins (Express)', date: today, window: 'express' },
+      { id: 'slot-1', label: 'Today 5:00 PM - 6:00 PM', date: today, window: '17:00-18:00' },
+      { id: 'slot-2', label: 'Today 7:00 PM - 8:00 PM', date: today, window: '19:00-20:00' },
+    ],
+  });
+});
+
+router.get('/buy-again', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const orders = await Order.find({ customerId: req.customer!.id, status: 'delivered' })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .select('items.productId')
+      .lean();
+    const ids = Array.from(new Set(orders.flatMap((o) => o.items.map((i) => i.productId.toString()))));
+    const items = await Product.find({ _id: { $in: ids.slice(0, 12) }, status: 'active' }).lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/recommendations', async (_req, res, next) => {
+  try {
+    const items = await Product.find({ status: 'active' }).limit(10).lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/referral/apply',
+  requireCustomerAuth,
+  validate({ body: z.object({ code: z.string().trim().min(4).max(20) }) }),
+  async (req, res, next) => {
+    try {
+      const me = await Customer.findById(req.customer!.id);
+      if (!me) return next(Errors.notFound('Customer'));
+      if (me.referredBy) return next(Errors.conflict('Referral code already applied'));
+
+      const referrer = await Customer.findOne({ referralCode: req.body.code.toUpperCase() });
+      if (!referrer || referrer.id === me.id) {
+        return next(Errors.badRequest('Invalid referral code'));
+      }
+
+      me.referredBy = referrer.referralCode;
+      me.walletBalance += 50;
+      me.walletHistory.push({
+        amount: 50,
+        type: 'credit',
+        reason: `Referral bonus (${referrer.referralCode})`,
+        actor: 'system',
+        at: new Date(),
+      });
+      await me.save();
+
+      referrer.walletBalance += 50;
+      referrer.walletHistory.push({
+        amount: 50,
+        type: 'credit',
+        reason: `Referred ${me.name}`,
+        actor: 'system',
+        at: new Date(),
+      });
+      await referrer.save();
+
+      res.json({ walletBalance: me.walletBalance, bonus: 50 });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/membership/subscribe', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const customer = await Customer.findByIdAndUpdate(
+      req.customer!.id,
+      { $set: { membership: { plan: 'plus', expiresAt } } },
+      { new: true }
+    ).select('membership');
+    res.json({ membership: customer?.membership });
+  } catch (err) {
+    next(err);
+  }
 });
 
 export default router;

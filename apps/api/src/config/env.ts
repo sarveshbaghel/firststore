@@ -16,6 +16,7 @@ const envSchema = z.object({
   ALLOW_DEV_OTP: z.string().optional(),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
+  FIREBASE_PROJECT_ID: z.string().default('firststore-f2a00'),
   CORS_ORIGINS: z
     .string()
     .default(

@@ -82,6 +82,7 @@ export interface IOrder extends Document {
   };
   dispatchFailed?: boolean;
   dispatchRounds?: number;
+  scheduledSlot?: { date: string; window: string };
   etaAt: Date;
   deliveredAt?: Date;
   rating?: {
@@ -174,6 +175,10 @@ const orderSchema = new Schema<IOrder>(
     },
     dispatchFailed: { type: Boolean, default: false },
     dispatchRounds: { type: Number, default: 0 },
+    scheduledSlot: {
+      date: String,
+      window: String,
+    },
     etaAt: { type: Date, required: true },
     deliveredAt: { type: Date },
     rating: {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { IndianRupee, Lock, Receipt } from 'lucide-react';
+import { Download, IndianRupee, Lock, Receipt } from 'lucide-react';
 import { partnerFetch } from '../../lib/api';
 import { usePartner } from '../../lib/partner-context';
 
@@ -20,6 +20,10 @@ export default function PartnerEarningsPage() {
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [disputeAmt, setDisputeAmt] = useState('');
+  const [disputeReason, setDisputeReason] = useState('');
+  const [disputeNote, setDisputeNote] = useState('');
+  const [disputeMsg, setDisputeMsg] = useState('');
 
   useEffect(() => {
     if (!activeStoreId || !staff || staff.role === 'picker') {
@@ -45,14 +49,74 @@ export default function PartnerEarningsPage() {
     );
   }
 
+  const exportCsv = () => {
+    if (!data?.orders?.length) return;
+    const rows = [
+      ['OrderNumber', 'Date', 'PaymentMode', 'TotalINR'],
+      ...data.orders.map((o) => [
+        o.orderNumber,
+        new Date(o.createdAt).toISOString(),
+        o.paymentMode || '',
+        String(o.bill?.grandTotal ?? o.total ?? 0),
+      ]),
+    ];
+    const csv = rows.map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `firststore-earnings-${activeStoreId}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const submitDispute = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDisputeMsg('');
+    setError('');
+    try {
+      await partnerFetch(`/v1/partner/stores/${activeStoreId}/disputes`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: Number(disputeAmt),
+          reason: disputeReason.trim(),
+          note: disputeNote.trim(),
+        }),
+      });
+      setDisputeAmt('');
+      setDisputeReason('');
+      setDisputeNote('');
+      setDisputeMsg('Deduction dispute submitted to Finance.');
+    } catch (err: any) {
+      setError(err?.message || 'Failed to submit dispute');
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-text-primary">Earnings & Settlements</h1>
-        <p className="text-xs text-text-secondary">
-          Order-wise payout breakup and weekly franchise settlement statements.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-text-primary">Earnings & Settlements</h1>
+          <p className="text-xs text-text-secondary">
+            Order-wise payout breakup and weekly franchise settlement statements.
+          </p>
+        </div>
+        {data && (
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="min-h-[44px] px-4 rounded-xl border border-border bg-surface text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Download className="h-4 w-4" /> Export CSV
+          </button>
+        )}
       </div>
+
+      {disputeMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 font-medium">
+          {disputeMsg}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700 font-medium">
@@ -148,6 +212,42 @@ export default function PartnerEarningsPage() {
                 ))}
               </div>
             )}
+          </section>
+          <section className="bg-surface rounded-2xl border border-border p-4 sm:p-5 space-y-3 shadow-sm">
+            <h2 className="text-base font-bold">Raise Deduction Dispute</h2>
+            <form onSubmit={submitDispute} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="number"
+                min={1}
+                required
+                value={disputeAmt}
+                onChange={(e) => setDisputeAmt(e.target.value)}
+                placeholder="Disputed amount (₹)"
+                className="min-h-[44px] px-3 rounded-xl border border-border text-base sm:text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={disputeReason}
+                onChange={(e) => setDisputeReason(e.target.value)}
+                placeholder="Reason (e.g. Wrong penalty)"
+                className="min-h-[44px] px-3 rounded-xl border border-border text-base sm:text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={disputeNote}
+                onChange={(e) => setDisputeNote(e.target.value)}
+                placeholder="Details / Order #"
+                className="min-h-[44px] px-3 rounded-xl border border-border text-base sm:text-sm"
+              />
+              <button
+                type="submit"
+                className="sm:col-span-3 min-h-[44px] px-5 rounded-xl bg-primary text-white text-sm font-bold w-fit"
+              >
+                Submit Dispute
+              </button>
+            </form>
           </section>
         </>
       ) : null}

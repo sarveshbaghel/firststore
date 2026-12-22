@@ -35,6 +35,13 @@ export interface IAppConfig extends Document {
   forceUpdate: boolean;
   termsText: string;
   privacyText: string;
+  legalEntityName?: string;
+  grievanceOfficer?: {
+    name: string;
+    email: string;
+    phone: string;
+    designation: string;
+  };
   rider: {
     codLimit: number;
     codWarnPercent: number;
@@ -62,6 +69,13 @@ const appConfigSchema = new Schema<IAppConfig>(
     forceUpdate: { type: Boolean, default: false },
     termsText: { type: String, default: 'FirstStore Terms of Service (India).' },
     privacyText: { type: String, default: 'FirstStore DPDP Act Privacy Policy.' },
+    legalEntityName: { type: String, default: 'FirstStore Quick Commerce Pvt. Ltd.' },
+    grievanceOfficer: {
+      name: { type: String, default: 'Grievance Redressal Officer' },
+      email: { type: String, default: 'grievance@firststore.in' },
+      phone: { type: String, default: '1800-120-4500' },
+      designation: { type: String, default: 'Nodal Grievance Officer (DPDP & Consumer Protection)' },
+    },
     rider: {
       codLimit: { type: Number, default: 2000 },
       codWarnPercent: { type: Number, default: 80 },

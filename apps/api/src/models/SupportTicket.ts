@@ -14,6 +14,8 @@ export interface ISupportTicket extends Document {
   status: TicketStatus;
   assigneeName?: string;
   slaDueAt: Date;
+  ackDueAt?: Date;
+  resolutionDueAt?: Date;
   firstRespondedAt?: Date;
   attachments: string[];
   messages: { sender: string; text: string; at: Date }[];
@@ -39,6 +41,8 @@ const supportTicketSchema = new Schema<ISupportTicket>(
     status: { type: String, enum: TICKET_STATUSES, default: 'open', index: true },
     assigneeName: { type: String },
     slaDueAt: { type: Date, required: true },
+    ackDueAt: { type: Date },
+    resolutionDueAt: { type: Date },
     firstRespondedAt: { type: Date },
     attachments: [{ type: String }],
     messages: [

@@ -10,6 +10,8 @@ export interface ICustomer extends Document {
   blockReason?: string;
   isAnonymised: boolean;
   referralCode: string;
+  referredBy?: string;
+  membership?: { plan: 'none' | 'plus'; expiresAt?: Date };
   language: 'en' | 'hi';
   pendingOtp?: string;
   pendingOtpExpiresAt?: Date;
@@ -55,6 +57,11 @@ const customerSchema = new Schema<ICustomer>(
     blockReason: { type: String },
     isAnonymised: { type: Boolean, default: false },
     referralCode: { type: String, unique: true, sparse: true },
+    referredBy: { type: String },
+    membership: {
+      plan: { type: String, enum: ['none', 'plus'], default: 'none' },
+      expiresAt: { type: Date },
+    },
     language: { type: String, enum: ['en', 'hi'], default: 'en' },
     pendingOtp: { type: String },
     pendingOtpExpiresAt: { type: Date },

@@ -24,6 +24,9 @@ export interface IStore extends Document {
   busyExtraMins: number;
   lastHeartbeatAt?: Date;
   rating: number;
+  openingHours?: { day: number; openTime: string; closeTime: string; isClosed: boolean }[];
+  holidayOverrides?: { date: string; label: string; isClosed: boolean }[];
+  scheduledCloseTime?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -52,6 +55,22 @@ const storeSchema = new Schema<IStore>(
     busyExtraMins: { type: Number, default: 0 },
     lastHeartbeatAt: { type: Date },
     rating: { type: Number, default: 4.5 },
+    openingHours: [
+      {
+        day: { type: Number, min: 0, max: 6 },
+        openTime: { type: String, default: '07:00' },
+        closeTime: { type: String, default: '23:00' },
+        isClosed: { type: Boolean, default: false },
+      },
+    ],
+    holidayOverrides: [
+      {
+        date: { type: String, required: true },
+        label: { type: String, required: true },
+        isClosed: { type: Boolean, default: true },
+      },
+    ],
+    scheduledCloseTime: { type: String },
   },
   { timestamps: true }
 );

@@ -134,4 +134,24 @@ router.patch(
   }
 );
 
+router.get('/:id/fraud-score', requireAuth, requireModule('orders'), async (req, res, next) => {
+  try {
+    const customer = await Customer.findById(req.params.id).lean();
+    if (!customer) return next(Errors.notFound('Customer'));
+    const [totalCod, codRefusals] = await Promise.all([
+      Order.countDocuments({ customerId: customer._id, paymentMode: 'cod' }),
+      Order.countDocuments({
+        customerId: customer._id,
+        status: 'delivery_failed',
+        'deliveryFailure.reason': 'customer_refused',
+      }),
+    ]);
+    const score = Math.min(100, codRefusals * 30);
+    const riskTier = score >= 60 ? 'high' : score >= 30 ? 'medium' : 'low';
+    res.json({ customerId: customer._id, totalCod, codRefusals, score, riskTier });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

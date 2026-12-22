@@ -11,6 +11,7 @@ import {
   LogOut,
   Menu,
   Power,
+  Settings,
   Store,
   Users,
   WifiOff,
@@ -68,6 +69,7 @@ export function PartnerShell({ children }: { children: React.ReactNode }) {
     { href: '/inventory', label: 'Inventory', icon: Boxes, visible: true },
     { href: '/earnings', label: 'Earnings', icon: IndianRupee, visible: canViewEarnings },
     { href: '/staff', label: 'Staff & Score', icon: Users, visible: canManageStaff },
+    { href: '/settings', label: 'Settings', icon: Settings, visible: canManageStore },
   ].filter((n) => n.visible);
 
   const handleStatusChange = async (nextStatus: StoreStatus) => {

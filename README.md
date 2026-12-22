@@ -77,3 +77,15 @@ Dev OTP: `123456` or 4-digit PIN: `1234` (assigned to Malviya Nagar Store, Jaipu
 | Franchise Owner | Rajesh Sharma | `9600000001` | `1234` |
 | Store Manager | Neha Rathore | `9600000002` | `1234` |
 | Picker / Packer | Vikram Meena | `9600000003` | `1234` |
+
+### Rider PWA (`http://localhost:3003/login`)
+Dev OTP: `123456`
+- `9700000001` – `9700000006`: Approved & online-ready around seeded stores
+- `9700000007`: KYC `under_review`
+- `9700000008`: `pending_kyc` (triggers onboarding stepper)
+- `9700000009`: `blocked`
+- `9700000010`: Approved with `cashHeld: ₹1,850` (near ₹2,000 COD limit)
+
+**End-to-End Walkthrough:**
+1. Customer (`3001`) places a COD order → 2. Partner (`3002`) accepts and marks packed → 3. Rider `9700000001` (`3003`) receives 20s offer, accepts, marks arrived at store, enters 4-digit handover code → 4. Customer (`3001`) sees live `rider:location` & delivery OTP → 5. Rider arrives within 100m geofence, enters delivery OTP + COD amount → 6. Earnings & COD ledger update → 7. Rider logs cash deposit → 8. Admin (`3000`) confirms deposit.
+- **Known PWA Limits:** Mobile browsers throttle background GPS when the screen is locked or tab is backgrounded; keep the app open during active deliveries. Dev OTP `123456` is enabled only when `NODE_ENV !== 'production'`.

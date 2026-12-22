@@ -9,12 +9,15 @@ import { Order } from '../../models/Order';
 import { InventoryItem } from '../../models/InventoryItem';
 import { Settlement } from '../../models/Settlement';
 import { Refund } from '../../models/Refund';
+import { Rider } from '../../models/Rider';
+import { CodLedgerEntry } from '../../models/RiderOps';
 import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
 import { requirePartnerAuth } from '../../middleware/auth';
 import { recordAudit } from '../../utils/audit';
 import { getIO } from '../../realtime/socket';
+import { dispatchOrderToNextRider } from '../../services/riderDispatch';
 
 const router = Router();
 
@@ -404,6 +407,7 @@ router.post('/orders/:orderId/pack', requirePartnerAuth, async (req, res, next) 
 
     getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'packed' });
     getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packed' });
+    dispatchOrderToNextRider(order.id).catch((err) => console.error('Dispatch error:', err));
 
     res.json({ order });
   } catch (err) {
@@ -631,6 +635,63 @@ router.patch('/staff/:staffId/toggle', requirePartnerAuth, async (req, res, next
     staff.isActive = !staff.isActive;
     await staff.save();
     res.json({ staff: { id: staff.id, isActive: staff.isActive } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/orders/:orderId/regenerate-handover', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findById(req.params.orderId);
+    if (!order) return next(Errors.notFound('Order'));
+    if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+    order.handoverCode = String(Math.floor(1000 + Math.random() * 9000));
+    order.handoverAttempts = 0;
+    await order.save();
+    res.json({ handoverCode: order.handoverCode });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/stores/:storeId/cod-deposits', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const storeId = String(req.params.storeId);
+    if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+    const items = await CodLedgerEntry.find({ type: 'deposit_requested' })
+      .populate('riderId', 'name phone riderCode cashHeld')
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/cod-deposits/:entryId/confirm', requirePartnerAuth, async (req, res, next) => {
+  try {
+    if (req.partner!.role === 'picker') return next(Errors.forbidden());
+    const reqEntry = await CodLedgerEntry.findById(req.params.entryId);
+    if (!reqEntry || reqEntry.type !== 'deposit_requested') {
+      return next(Errors.notFound('DepositRequest'));
+    }
+    const rider = await Rider.findById(reqEntry.riderId);
+    if (!rider) return next(Errors.notFound('Rider'));
+
+    rider.cashHeld = Math.max(0, rider.cashHeld - reqEntry.amount);
+    await rider.save();
+    await CodLedgerEntry.create({
+      riderId: rider._id,
+      type: 'deposit_confirmed',
+      amount: reqEntry.amount,
+      balanceAfter: rider.cashHeld,
+      depositedTo: reqEntry.depositedTo,
+      reference: reqEntry.reference,
+      note: 'Confirmed at Store by Partner',
+      confirmedBy: req.partner!.name,
+    });
+    res.json({ ok: true, cashHeld: rider.cashHeld });
   } catch (err) {
     next(err);
   }

@@ -35,6 +35,22 @@ export interface IAppConfig extends Document {
   forceUpdate: boolean;
   termsText: string;
   privacyText: string;
+  rider: {
+    codLimit: number;
+    codWarnPercent: number;
+    offerTtlSeconds: number;
+    offerRadiusKm: number;
+    offerRetryRadiusKm: number;
+    maxOfferRounds: number;
+    geofenceMeters: number;
+    locationStaleSeconds: number;
+    payout: {
+      base: number;
+      perKm: number;
+      tipPassThrough: boolean;
+    };
+    incentives: { title: string; minDeliveries: number; bonus: number }[];
+  };
 }
 
 const appConfigSchema = new Schema<IAppConfig>(
@@ -46,6 +62,34 @@ const appConfigSchema = new Schema<IAppConfig>(
     forceUpdate: { type: Boolean, default: false },
     termsText: { type: String, default: 'FirstStore Terms of Service (India).' },
     privacyText: { type: String, default: 'FirstStore DPDP Act Privacy Policy.' },
+    rider: {
+      codLimit: { type: Number, default: 2000 },
+      codWarnPercent: { type: Number, default: 80 },
+      offerTtlSeconds: { type: Number, default: 20 },
+      offerRadiusKm: { type: Number, default: 3 },
+      offerRetryRadiusKm: { type: Number, default: 5 },
+      maxOfferRounds: { type: Number, default: 3 },
+      geofenceMeters: { type: Number, default: 100 },
+      locationStaleSeconds: { type: Number, default: 60 },
+      payout: {
+        base: { type: Number, default: 25 },
+        perKm: { type: Number, default: 8 },
+        tipPassThrough: { type: Boolean, default: true },
+      },
+      incentives: {
+        type: [
+          {
+            title: { type: String, required: true },
+            minDeliveries: { type: Number, required: true },
+            bonus: { type: Number, required: true },
+          },
+        ],
+        default: [
+          { title: 'Peak Hour Sprint (10 deliveries)', minDeliveries: 10, bonus: 150 },
+          { title: 'Daily Champion (20 deliveries)', minDeliveries: 20, bonus: 350 },
+        ],
+      },
+    },
   },
   { timestamps: true }
 );

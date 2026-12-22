@@ -14,9 +14,11 @@ export interface IOrderItem {
 }
 
 export interface IOrderTimeline {
-  status: OrderStatus;
+  status: OrderStatus | 'arrived_store' | 'arrived_customer';
   actor: string;
+  actorId?: string;
   reason?: string;
+  meta?: Record<string, unknown>;
   at: Date;
 }
 
@@ -27,6 +29,11 @@ export interface IOrder extends Document {
   customerPhone: string;
   storeId: mongoose.Types.ObjectId;
   riderId?: mongoose.Types.ObjectId;
+  riderSnapshot?: {
+    name: string;
+    phone: string;
+    vehicleNumber?: string;
+  };
   deliveryAddress: {
     house: string;
     street?: string;
@@ -56,6 +63,23 @@ export interface IOrder extends Document {
   status: OrderStatus;
   handoverCode: string;
   deliveryOtp: string;
+  handoverAttempts: number;
+  deliveryOtpAttempts: number;
+  arrivedStoreAt?: Date;
+  arrivedCustomerAt?: Date;
+  geofenceOverride?: {
+    used: boolean;
+    reason?: string;
+    distance?: number;
+  };
+  codCollected?: number;
+  deliveryFailure?: {
+    reason: 'customer_unreachable' | 'wrong_address' | 'customer_refused' | 'damaged_in_transit';
+    note?: string;
+    at: Date;
+  };
+  dispatchFailed?: boolean;
+  dispatchRounds?: number;
   etaAt: Date;
   deliveredAt?: Date;
   rating?: {
@@ -80,6 +104,11 @@ const orderSchema = new Schema<IOrder>(
     customerPhone: { type: String, required: true, index: true },
     storeId: { type: Schema.Types.ObjectId, ref: 'Store', required: true, index: true },
     riderId: { type: Schema.Types.ObjectId, ref: 'Rider', index: true },
+    riderSnapshot: {
+      name: String,
+      phone: String,
+      vehicleNumber: String,
+    },
     deliveryAddress: {
       house: { type: String, required: true },
       street: String,
@@ -121,6 +150,26 @@ const orderSchema = new Schema<IOrder>(
     status: { type: String, enum: ORDER_STATUSES, default: 'placed', index: true },
     handoverCode: { type: String, required: true },
     deliveryOtp: { type: String, required: true },
+    handoverAttempts: { type: Number, default: 0 },
+    deliveryOtpAttempts: { type: Number, default: 0 },
+    arrivedStoreAt: { type: Date },
+    arrivedCustomerAt: { type: Date },
+    geofenceOverride: {
+      used: { type: Boolean, default: false },
+      reason: String,
+      distance: Number,
+    },
+    codCollected: { type: Number },
+    deliveryFailure: {
+      reason: {
+        type: String,
+        enum: ['customer_unreachable', 'wrong_address', 'customer_refused', 'damaged_in_transit'],
+      },
+      note: String,
+      at: Date,
+    },
+    dispatchFailed: { type: Boolean, default: false },
+    dispatchRounds: { type: Number, default: 0 },
     etaAt: { type: Date, required: true },
     deliveredAt: { type: Date },
     rating: {
@@ -132,9 +181,11 @@ const orderSchema = new Schema<IOrder>(
     },
     timeline: [
       {
-        status: { type: String, enum: ORDER_STATUSES, required: true },
+        status: { type: String, enum: [...ORDER_STATUSES, 'arrived_store', 'arrived_customer'], required: true },
         actor: { type: String, required: true },
+        actorId: String,
         reason: String,
+        meta: { type: Schema.Types.Mixed },
         at: { type: Date, default: Date.now },
       },
     ],

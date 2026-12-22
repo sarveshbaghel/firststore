@@ -76,7 +76,16 @@ export type RefundStatus = (typeof REFUND_STATUSES)[number];
 export const SETTLEMENT_STATUSES = ['draft', 'approved', 'released', 'failed', 'on_hold'] as const;
 export type SettlementStatus = (typeof SETTLEMENT_STATUSES)[number];
 
-export const RIDER_STATUSES = ['applied', 'approved', 'active', 'blocked', 'left'] as const;
+export const RIDER_STATUSES = [
+  'pending_kyc',
+  'under_review',
+  'applied',
+  'approved',
+  'active',
+  'rejected',
+  'blocked',
+  'left',
+] as const;
 export type RiderStatus = (typeof RIDER_STATUSES)[number];
 
 export const TICKET_STATUSES = ['open', 'in_progress', 'waiting_on_customer', 'resolved', 'closed'] as const;

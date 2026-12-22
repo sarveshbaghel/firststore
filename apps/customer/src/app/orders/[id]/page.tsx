@@ -29,6 +29,7 @@ export default function OrderDetailPage() {
   const { token, showToast } = useCustomer();
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [riderLoc, setRiderLoc] = useState<{ lat: number; lng: number; ts: number } | null>(null);
   const [stars, setStars] = useState(5);
   const [issueText, setIssueText] = useState('');
   const [showIssue, setShowIssue] = useState(false);
@@ -49,6 +50,10 @@ export default function OrderDetailPage() {
     const socket = io(SOCKET_URL);
     socket.emit('join:order', id);
     socket.on('order:status', () => loadOrder());
+    socket.on('order:updated', () => loadOrder());
+    socket.on('rider:location', (loc: { lat: number; lng: number; ts: number }) => {
+      setRiderLoc(loc);
+    });
     return () => {
       socket.disconnect();
     };
@@ -135,6 +140,12 @@ export default function OrderDetailPage() {
             </div>
           </div>
 
+          {order.status === 'delivery_failed' && (
+            <div className="rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800 font-medium">
+              Delivery could not be completed. Our support team will contact you shortly for redelivery or refund.
+            </div>
+          )}
+
           {order.riderId && (
             <div className="bg-surface rounded-2xl border border-border p-4 flex items-center justify-between">
               <div>
@@ -142,6 +153,11 @@ export default function OrderDetailPage() {
                 <div className="text-xs text-text-secondary">
                   {order.riderId.rating}★ · {order.riderId.vehicleNumber}
                 </div>
+                {riderLoc && order.status !== 'delivered' && (
+                  <div className="text-[11px] font-medium text-primary mt-1">
+                    Live GPS: {riderLoc.lat.toFixed(4)}, {riderLoc.lng.toFixed(4)}
+                  </div>
+                )}
               </div>
               {order.status !== 'delivered' && (
                 <a

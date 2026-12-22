@@ -30,12 +30,21 @@ export interface AuthPartner {
   type: 'partner';
 }
 
+export interface AuthRider {
+  id: string;
+  phone: string;
+  name: string;
+  riderCode: string;
+  type: 'rider';
+}
+
 declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
       customer?: AuthCustomer;
       partner?: AuthPartner;
+      rider?: AuthRider;
     }
   }
 }
@@ -49,7 +58,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   const token = authHeader.slice(7);
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthUser & { type?: string };
-    if (payload.type === 'customer' || payload.type === 'partner') {
+    if (payload.type === 'customer' || payload.type === 'partner' || payload.type === 'rider') {
       return next(Errors.forbidden('Admin credentials required'));
     }
     req.user = payload;
@@ -72,6 +81,25 @@ export function requirePartnerAuth(req: Request, _res: Response, next: NextFunct
       return next(Errors.unauthorized('Partner session required'));
     }
     req.partner = payload;
+    next();
+  } catch {
+    next(Errors.unauthorized('Session expired. Please log in again'));
+  }
+}
+
+export function requireRiderAuth(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return next(Errors.unauthorized('Please log in to continue'));
+  }
+
+  const token = authHeader.slice(7);
+  try {
+    const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthRider;
+    if (payload.type !== 'rider') {
+      return next(Errors.forbidden('Rider session required'));
+    }
+    req.rider = payload;
     next();
   } catch {
     next(Errors.unauthorized('Session expired. Please log in again'));

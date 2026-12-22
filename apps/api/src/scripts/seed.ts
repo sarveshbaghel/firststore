@@ -15,6 +15,7 @@ import { SupportTicket } from '../models/SupportTicket';
 import { Settlement } from '../models/Settlement';
 import { CitySetting, AppConfig } from '../models/PlatformSettings';
 import { StaffUser } from '../models/StaffUser';
+import { CodLedgerEntry, RiderEarning } from '../models/RiderOps';
 
 function makeProductSvg(label: string, bgHex: string): string {
   const safe = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').slice(0, 18);
@@ -246,15 +247,30 @@ async function seed() {
         assignedStoreId: st._id,
         vehicleType: i % 3 === 0 ? 'ev' : 'bike',
         vehicleNumber: `RJ14AB${1000 + i}`,
-        status: i === 10 ? 'applied' : 'active',
+        status:
+          i <= 6 || i === 10
+            ? 'approved'
+            : i === 7
+            ? 'under_review'
+            : i === 8
+            ? 'pending_kyc'
+            : 'blocked',
+        blockReason: i === 9 ? 'Multiple delivery violations' : undefined,
         availability: i <= 6 ? 'online' : 'offline',
+        isOnline: i <= 6,
         rating: 4.5 + (i % 5) * 0.1,
         deliveriesCount: 40 + i * 12,
         acceptanceRate: 92 + (i % 7),
-        cashHeld: (i % 4) * 450,
-        strikes: i === 9 ? 1 : 0,
+        cashHeld: i === 10 ? 1850 : i <= 6 ? (i - 1) * 200 : 0,
+        strikes: i === 9 ? 3 : 0,
         location: st.location,
         lastLocationAt: new Date(),
+        locationUpdatedAt: new Date(),
+        lastHeartbeatAt: new Date(),
+        documents: [
+          { type: 'id_proof', status: i <= 6 || i === 10 ? 'approved' : 'pending' },
+          { type: 'driving_licence', status: i <= 6 || i === 10 ? 'approved' : 'pending' },
+        ],
       },
       { upsert: true, new: true }
     );
@@ -524,6 +540,18 @@ async function seed() {
         { upsert: true }
       );
     }
+  }
+
+  if (riders.length > 0 && ordersList.length > 0 && (await RiderEarning.countDocuments()) === 0) {
+    await RiderEarning.create({
+      riderId: riders[0]._id,
+      orderId: ordersList[0]._id,
+      deliveryFee: 41,
+      tip: 10,
+      incentive: 0,
+      total: 51,
+      status: 'paid',
+    });
   }
 
   console.log('Full Phase 1 seed complete!');

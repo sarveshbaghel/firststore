@@ -3,12 +3,14 @@ import { createApp } from './app';
 import { connectDB, disconnectDB } from './config/db';
 import { env } from './config/env';
 import { initSocket } from './realtime/socket';
+import { bootRiderSchedulers } from './services/riderDispatch';
 
 async function bootstrap() {
   await connectDB();
   const app = createApp();
   const server = http.createServer(app);
   initSocket(server);
+  bootRiderSchedulers();
 
   server.listen(env.PORT, () => {
     console.log(`FirstStore API listening on http://localhost:${env.PORT}`);

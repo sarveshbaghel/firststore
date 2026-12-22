@@ -23,6 +23,7 @@ import auditLogRoutes from './modules/audit-logs/auditLogs.routes';
 import userRoutes from './modules/users/users.routes';
 import customerAppRoutes from './modules/customer-api/customer.routes';
 import partnerAppRoutes from './modules/partner-api/partner.routes';
+import riderAppRoutes from './modules/rider-api/rider.routes';
 
 export function createApp() {
   const app = express();
@@ -88,9 +89,10 @@ export function createApp() {
   app.use('/v1/audit-logs', auditLogRoutes);
   app.use('/v1/users', userRoutes);
 
-  // Customer & Partner App Routes
+  // Customer, Partner & Rider App Routes
   app.use('/v1/customer', customerAppRoutes);
   app.use('/v1/partner', partnerAppRoutes);
+  app.use('/v1/rider', riderAppRoutes);
 
   app.use((_req, res) => {
     res.status(404).json({ code: 'NOT_FOUND', message: 'Endpoint not found' });

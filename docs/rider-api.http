@@ -1,0 +1,60 @@
+@baseUrl = http://localhost:5000/v1/rider
+@token = REPLACE_WITH_RIDER_JWT
+
+### 1. Send OTP
+POST {{baseUrl}}/auth/send-otp
+Content-Type: application/json
+
+{
+  "phone": "9700000001"
+}
+
+### 2. Login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "phone": "9700000001",
+  "otp": "123456"
+}
+
+### 3. Get Rider Profile
+GET {{baseUrl}}/me
+Authorization: Bearer {{token}}
+
+### 4. Go Online
+POST {{baseUrl}}/availability
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "online": true,
+  "location": { "lat": 26.8549, "lng": 75.8189 }
+}
+
+### 5. Post Live Location
+POST {{baseUrl}}/location
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "lat": 26.855,
+  "lng": 75.819,
+  "accuracy": 12,
+  "heading": 90,
+  "batteryPct": 88
+}
+
+### 6. Pending Offers & Active Delivery
+GET {{baseUrl}}/offers
+Authorization: Bearer {{token}}
+
+GET {{baseUrl}}/active-delivery
+Authorization: Bearer {{token}}
+
+### 7. Earnings & COD Ledger
+GET {{baseUrl}}/earnings?range=today
+Authorization: Bearer {{token}}
+
+GET {{baseUrl}}/cod-ledger
+Authorization: Bearer {{token}}

@@ -30,6 +30,20 @@ export function errorHandler(
     return;
   }
 
+  // Mongoose invalid ObjectId (CastError)
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name: string }).name === 'CastError'
+  ) {
+    res.status(400).json({
+      code: 'INVALID_ID',
+      message: 'Invalid resource ID format',
+    });
+    return;
+  }
+
   // Mongo duplicate key error
   if (typeof err === 'object' && err !== null && 'code' in err && (err as { code: number }).code === 11000) {
     const keyPattern = (err as { keyPattern?: Record<string, unknown> }).keyPattern;

@@ -47,7 +47,7 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     loadOrder();
-    const socket = io(SOCKET_URL);
+    const socket = io(SOCKET_URL, { auth: { token } });
     socket.emit('join:order', id);
     socket.on('order:status', () => loadOrder());
     socket.on('order:updated', () => loadOrder());

@@ -6,6 +6,7 @@ import { Store } from '../models/Store';
 import { AppConfig } from '../models/PlatformSettings';
 import { RiderOffer } from '../models/RiderOps';
 import { getIO } from '../realtime/socket';
+import { AppError } from '../utils/errors';
 
 export const DEFAULT_RIDER_CONFIG = {
   codLimit: 2000,
@@ -83,13 +84,7 @@ export function assertTransition(from: string, to: string, actor: 'rider' | 'par
   if (from === to) return; // Idempotent repeat check handled by callers
   const allowed = TRANSITIONS[from] || [];
   if (!allowed.includes(to)) {
-    const err = new Error(`Illegal transition from ${from} to ${to} by ${actor}`) as Error & {
-      statusCode?: number;
-      code?: string;
-    };
-    err.statusCode = 409;
-    err.code = 'ILLEGAL_TRANSITION';
-    throw err;
+    throw new AppError(409, 'ILLEGAL_TRANSITION', `Illegal transition from ${from} to ${to} by ${actor}`);
   }
 }
 

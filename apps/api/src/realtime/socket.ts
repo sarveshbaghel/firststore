@@ -5,6 +5,13 @@ import { corsOrigins, env } from '../config/env';
 
 let io: SocketIOServer | null = null;
 
+interface DecodedSocketToken {
+  id?: string;
+  type?: 'customer' | 'partner' | 'rider';
+  storeIds?: string[];
+  role?: string;
+}
+
 export function initSocket(httpServer: HttpServer): SocketIOServer {
   io = new SocketIOServer(httpServer, {
     cors: {
@@ -22,37 +29,44 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
         ? socket.handshake.headers.authorization.slice(7)
         : null;
 
-    let socketRole: string | null = null;
-    let socketRiderId: string | null = null;
-
+    let decoded: DecodedSocketToken | null = null;
     if (token) {
       try {
-        const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as { id?: string; type?: string };
-        socketRole = decoded.type || 'admin';
+        decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as DecodedSocketToken;
         if (decoded.type === 'rider' && decoded.id) {
-          socketRiderId = decoded.id;
           socket.join(`rider:${decoded.id}`);
         }
       } catch {
-        // Unauthenticated or expired token cannot join privileged rider rooms
+        decoded = null;
       }
     }
 
     socket.on('join:admin', () => {
-      if (socketRole === 'rider') return;
+      if (!decoded || decoded.type) return; // only admin JWT (no app-specific type)
       socket.join('admin');
     });
+
     socket.on('join:store', (storeId: string) => {
-      if (socketRole === 'rider') return;
-      socket.join(`store:${storeId}`);
+      if (!decoded) return;
+      if (decoded.type === 'partner' && decoded.storeIds?.includes(String(storeId))) {
+        socket.join(`store:${storeId}`);
+      } else if (!decoded.type) {
+        socket.join(`store:${storeId}`);
+      }
     });
+
     socket.on('join:order', (orderId: string) => {
-      if (socketRole === 'rider') return;
+      if (!decoded || decoded.type === 'rider') return;
       socket.join(`order:${orderId}`);
     });
+
     socket.on('join:rider', (riderId: string) => {
-      if (socketRole === 'rider' && socketRiderId !== riderId) return;
-      socket.join(`rider:${riderId}`);
+      if (!decoded) return;
+      if (decoded.type === 'rider' && decoded.id === String(riderId)) {
+        socket.join(`rider:${riderId}`);
+      } else if (!decoded.type) {
+        socket.join(`rider:${riderId}`);
+      }
     });
   });
 

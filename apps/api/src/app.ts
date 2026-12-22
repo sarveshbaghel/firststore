@@ -5,6 +5,7 @@ import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
 import { corsOrigins, env } from './config/env';
 import { errorHandler } from './middleware/errorHandler';
+import { stripMongoOperators } from './utils/sanitize';
 import authRoutes from './modules/auth/auth.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import franchiseRoutes from './modules/franchises/franchises.routes';
@@ -49,6 +50,15 @@ export function createApp() {
     })
   );
   app.use(express.json({ limit: '5mb' }));
+  app.use((req, _res, next) => {
+    if (req.body && typeof req.body === 'object') {
+      req.body = stripMongoOperators(req.body);
+    }
+    if (req.query && typeof req.query === 'object') {
+      req.query = stripMongoOperators(req.query) as typeof req.query;
+    }
+    next();
+  });
 
   if (env.NODE_ENV !== 'test') {
     app.use(morgan('dev'));

@@ -15,6 +15,7 @@ import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { Errors } from '../../utils/errors';
+import { escapeRegex } from '../../utils/sanitize';
 import { recordAudit } from '../../utils/audit';
 import { getIO } from '../../realtime/socket';
 
@@ -50,7 +51,7 @@ router.get('/', requireAuth, requireModule('orders'), async (req, res, next) => 
     if (typeof req.query.status === 'string' && req.query.status) filter.status = req.query.status;
     if (typeof req.query.storeId === 'string' && req.query.storeId) filter.storeId = req.query.storeId;
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const q = req.query.search.trim();
+      const q = escapeRegex(req.query.search.trim());
       filter.$or = [{ orderNumber: new RegExp(q, 'i') }, { customerPhone: new RegExp(q, 'i') }];
     }
 

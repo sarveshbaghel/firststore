@@ -8,6 +8,7 @@ import { SupportTicket } from '../../models/SupportTicket';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { Errors } from '../../utils/errors';
+import { escapeRegex } from '../../utils/sanitize';
 import { recordAudit } from '../../utils/audit';
 
 const router = Router();
@@ -16,7 +17,7 @@ router.get('/', requireAuth, requireModule('orders'), async (req, res, next) => 
   try {
     const filter: Record<string, unknown> = {};
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const q = req.query.search.trim();
+      const q = escapeRegex(req.query.search.trim());
       filter.$or = [{ name: new RegExp(q, 'i') }, { phone: new RegExp(q, 'i') }];
     }
 

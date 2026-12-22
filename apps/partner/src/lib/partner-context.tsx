@@ -203,7 +203,11 @@ export function PartnerProvider({ children }: { children: React.ReactNode }) {
   // Socket.IO real-time listener
   useEffect(() => {
     if (!activeStoreId || !staff) return;
-    const socket = io(getApiUrl(), { transports: ['websocket', 'polling'] });
+    const token = typeof window !== 'undefined' ? localStorage.getItem(PARTNER_TOKEN_KEY) : null;
+    const socket = io(getApiUrl(), {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+    });
     socketRef.current = socket;
 
     socket.on('connect', () => {

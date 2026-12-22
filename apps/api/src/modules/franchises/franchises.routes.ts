@@ -15,6 +15,7 @@ import { Store } from '../../models/Store';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { Errors } from '../../utils/errors';
+import { escapeRegex } from '../../utils/sanitize';
 import { recordAudit } from '../../utils/audit';
 
 const router = Router();
@@ -62,7 +63,7 @@ router.get('/', requireAuth, requireModule('franchises'), async (req, res, next)
       filter.city = req.query.city;
     }
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
-      const q = req.query.search.trim();
+      const q = escapeRegex(req.query.search.trim());
       filter.$or = [
         { ownerName: new RegExp(q, 'i') },
         { businessName: new RegExp(q, 'i') },

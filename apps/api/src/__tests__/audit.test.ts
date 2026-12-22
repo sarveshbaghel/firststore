@@ -70,7 +70,7 @@ beforeAll(async () => {
   storeAId = storeA.id;
   storeBId = storeB.id;
 
-  const cat = await Category.create({ name: 'Dairy', nameHi: 'डेयरी', slug: 'dairy-aud' });
+  const cat = await Category.create({ name: 'Dairy', nameHi: 'डेयरी', slug: 'dairy-aud', level: 1 });
   const [p1, p2] = await Product.create([
     {
       sku: 'AUD-SKU-1',
@@ -80,8 +80,9 @@ beforeAll(async () => {
       brand: 'Amul',
       categoryId: cat._id,
       packSize: '1L',
-      mrp: 60,
-      sellingPrice: 55,
+      unit: 'L',
+      mrp: 130,
+      sellingPrice: 120,
       gstPercent: 0,
       status: 'active',
     },
@@ -93,6 +94,7 @@ beforeAll(async () => {
       brand: 'Harvest',
       categoryId: cat._id,
       packSize: '400g',
+      unit: 'g',
       mrp: 45,
       sellingPrice: 40,
       gstPercent: 0,

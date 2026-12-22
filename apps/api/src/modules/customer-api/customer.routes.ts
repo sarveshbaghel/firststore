@@ -723,6 +723,7 @@ router.post(
       }
 
       if (itemTotal < store.minOrderValue) {
+        await rollbackReserved();
         return next(Errors.badRequest(`Minimum order value is ₹${store.minOrderValue}`));
       }
 

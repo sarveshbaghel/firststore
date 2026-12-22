@@ -194,7 +194,10 @@ router.patch(
 
 router.get('/cod-deposits', requireAuth, requireModule('riders'), async (_req, res, next) => {
   try {
-    const items = await CodLedgerEntry.find({ type: 'deposit_requested' })
+    const items = await CodLedgerEntry.find({
+      type: 'deposit_requested',
+      depositStatus: { $nin: ['confirmed', 'rejected'] },
+    })
       .populate('riderId', 'name phone riderCode cashHeld')
       .sort({ createdAt: -1 })
       .limit(50)
@@ -212,9 +215,21 @@ router.patch(
   validate({ body: z.object({ action: z.enum(['confirm', 'reject']), note: z.string().optional() }) }),
   async (req, res, next) => {
     try {
-      const reqEntry = await CodLedgerEntry.findById(req.params.entryId);
-      if (!reqEntry || reqEntry.type !== 'deposit_requested') {
-        return next(Errors.notFound('DepositRequest'));
+      const reqEntry = await CodLedgerEntry.findOneAndUpdate(
+        {
+          _id: req.params.entryId,
+          type: 'deposit_requested',
+          depositStatus: { $nin: ['confirmed', 'rejected'] },
+        },
+        { $set: { depositStatus: req.body.action === 'confirm' ? 'confirmed' : 'rejected' } },
+        { new: true }
+      );
+      if (!reqEntry) {
+        const exists = await CodLedgerEntry.findById(req.params.entryId).lean();
+        if (!exists || exists.type !== 'deposit_requested') {
+          return next(Errors.notFound('DepositRequest'));
+        }
+        return next(Errors.conflict('Deposit request has already been processed'));
       }
       const rider = await Rider.findById(reqEntry.riderId);
       if (!rider) return next(Errors.notFound('Rider'));

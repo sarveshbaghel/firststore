@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import crypto from 'crypto';
+import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import Razorpay from 'razorpay';
 import { z } from 'zod';
@@ -20,12 +21,19 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
 
 const router = Router();
+const customerAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 /**
  * POST /v1/customer/auth/send-otp
  */
 router.post(
   '/auth/send-otp',
+  customerAuthLimiter,
   validate({ body: z.object({ phone: phoneSchema }) }),
   async (req, res, next) => {
     try {
@@ -70,6 +78,7 @@ router.post(
  */
 router.post(
   '/auth/verify-otp',
+  customerAuthLimiter,
   validate({
     body: z.object({
       phone: phoneSchema,
@@ -662,10 +671,23 @@ router.post(
       let mrpTotal = 0;
       let gstTotal = 0;
       const orderItems = [];
+      const reservedItems: { productId: typeof store._id; qty: number }[] = [];
+
+      const rollbackReserved = async () => {
+        for (const r of reservedItems) {
+          await InventoryItem.updateOne(
+            { storeId: store._id, productId: r.productId },
+            { $inc: { reserved: -r.qty } }
+          );
+        }
+      };
 
       for (const reqItem of req.body.items as { productId: string; qty: number }[]) {
         const prod = prodMap.get(reqItem.productId);
-        if (!prod) return next(Errors.badRequest('Some items are no longer available'));
+        if (!prod) {
+          await rollbackReserved();
+          return next(Errors.badRequest('Some items are no longer available'));
+        }
 
         const inv = await InventoryItem.findOneAndUpdate(
           {
@@ -678,8 +700,10 @@ router.post(
           { new: true }
         );
         if (!inv) {
+          await rollbackReserved();
           return next(Errors.conflict(`${prod.name} just went out of stock`));
         }
+        reservedItems.push({ productId: prod._id as typeof store._id, qty: reqItem.qty });
 
         const lineTotal = prod.sellingPrice * reqItem.qty;
         itemTotal += lineTotal;

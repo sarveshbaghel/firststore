@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { phoneSchema } from '@firststore/shared';
@@ -20,12 +21,19 @@ import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
 
 const router = Router();
+const partnerAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 /**
  * POST /v1/partner/auth/send-otp
  */
 router.post(
   '/auth/send-otp',
+  partnerAuthLimiter,
   validate({ body: z.object({ phone: phoneSchema }) }),
   async (req, res, next) => {
     try {
@@ -53,6 +61,7 @@ router.post(
  */
 router.post(
   '/auth/login',
+  partnerAuthLimiter,
   validate({
     body: z.object({
       phone: phoneSchema,
@@ -292,6 +301,9 @@ router.post(
       const order = await Order.findById(req.params.orderId);
       if (!order) return next(Errors.notFound('Order'));
       if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+      if (!['placed', 'accepted_by_store'].includes(order.status)) {
+        return next(Errors.conflict(`Cannot reject order in status '${order.status}'`));
+      }
       if (order.status !== 'placed') {
         return next(Errors.badRequest('Order has already been handled'));
       }
@@ -330,6 +342,9 @@ router.post(
       const order = await Order.findById(req.params.orderId);
       if (!order) return next(Errors.notFound('Order'));
       if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+      if (!['placed', 'accepted_by_store'].includes(order.status)) {
+        return next(Errors.conflict(`Cannot reject order in status '${order.status}'`));
+      }
 
       order.status = 'cancelled_by_store';
       order.timeline.push({
@@ -366,6 +381,9 @@ router.patch(
       const order = await Order.findById(req.params.orderId);
       if (!order) return next(Errors.notFound('Order'));
       if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+      if (!['placed', 'accepted_by_store'].includes(order.status)) {
+        return next(Errors.conflict(`Cannot reject order in status '${order.status}'`));
+      }
 
       const idx = Number(req.params.itemIndex);
       if (Number.isNaN(idx) || !order.items[idx]) {
@@ -424,6 +442,9 @@ router.post(
       const order = await Order.findById(req.params.orderId);
       if (!order) return next(Errors.notFound('Order'));
       if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
+      if (!['placed', 'accepted_by_store'].includes(order.status)) {
+        return next(Errors.conflict(`Cannot reject order in status '${order.status}'`));
+      }
 
       if (order.handoverCode !== req.body.code) {
         return next(Errors.badRequest('Handover code does not match'));
@@ -632,6 +653,8 @@ router.patch('/staff/:staffId/toggle', requirePartnerAuth, async (req, res, next
     if (req.partner!.role === 'picker') return next(Errors.forbidden());
     const staff = await StaffUser.findById(req.params.staffId);
     if (!staff) return next(Errors.notFound('StaffUser'));
+    const hasOverlap = staff.storeIds.some((id) => req.partner!.storeIds.includes(id.toString()));
+    if (!hasOverlap) return next(Errors.forbidden('Staff member belongs to another store'));
     staff.isActive = !staff.isActive;
     await staff.save();
     res.json({ staff: { id: staff.id, isActive: staff.isActive } });
@@ -658,7 +681,10 @@ router.get('/stores/:storeId/cod-deposits', requirePartnerAuth, async (req, res,
   try {
     const storeId = String(req.params.storeId);
     if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
-    const items = await CodLedgerEntry.find({ type: 'deposit_requested' })
+    const items = await CodLedgerEntry.find({
+      type: 'deposit_requested',
+      depositStatus: { $nin: ['confirmed', 'rejected'] },
+    })
       .populate('riderId', 'name phone riderCode cashHeld')
       .sort({ createdAt: -1 })
       .limit(30)
@@ -672,9 +698,21 @@ router.get('/stores/:storeId/cod-deposits', requirePartnerAuth, async (req, res,
 router.post('/cod-deposits/:entryId/confirm', requirePartnerAuth, async (req, res, next) => {
   try {
     if (req.partner!.role === 'picker') return next(Errors.forbidden());
-    const reqEntry = await CodLedgerEntry.findById(req.params.entryId);
-    if (!reqEntry || reqEntry.type !== 'deposit_requested') {
-      return next(Errors.notFound('DepositRequest'));
+    const reqEntry = await CodLedgerEntry.findOneAndUpdate(
+      {
+        _id: req.params.entryId,
+        type: 'deposit_requested',
+        depositStatus: { $nin: ['confirmed', 'rejected'] },
+      },
+      { $set: { depositStatus: 'confirmed' } },
+      { new: true }
+    );
+    if (!reqEntry) {
+      const exists = await CodLedgerEntry.findById(req.params.entryId).lean();
+      if (!exists || exists.type !== 'deposit_requested') {
+        return next(Errors.notFound('DepositRequest'));
+      }
+      return next(Errors.conflict('Deposit request has already been processed'));
     }
     const rider = await Rider.findById(reqEntry.riderId);
     if (!rider) return next(Errors.notFound('Rider'));

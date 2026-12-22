@@ -64,6 +64,7 @@ export const RiderEarning = mongoose.model<IRiderEarning>('RiderEarning', riderE
 export interface ICodLedgerEntry extends Document {
   riderId: mongoose.Types.ObjectId;
   type: 'collected' | 'deposit_requested' | 'deposit_confirmed' | 'deposit_rejected';
+  depositStatus?: 'pending' | 'confirmed' | 'rejected';
   orderId?: mongoose.Types.ObjectId;
   amount: number;
   balanceAfter: number;
@@ -82,6 +83,7 @@ const codLedgerEntrySchema = new Schema<ICodLedgerEntry>(
       enum: ['collected', 'deposit_requested', 'deposit_confirmed', 'deposit_rejected'],
       required: true,
     },
+    depositStatus: { type: String, enum: ['pending', 'confirmed', 'rejected'], default: 'pending' },
     orderId: { type: Schema.Types.ObjectId, ref: 'Order' },
     amount: { type: Number, required: true, min: 0 },
     balanceAfter: { type: Number, required: true, min: 0 },

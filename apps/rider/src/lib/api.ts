@@ -44,6 +44,12 @@ export async function riderFetch<T>(path: string, options: RequestInit = {}): Pr
   }
 
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && typeof window !== 'undefined' && !path.includes('/auth/')) {
+    localStorage.removeItem(RIDER_TOKEN_KEY);
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login';
+    }
+  }
   if (!res.ok) {
     throw new ApiError(data?.message || 'Request failed', res.status, data?.code, data);
   }

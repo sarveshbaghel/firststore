@@ -48,7 +48,7 @@ export default function RiderLoginPage() {
     const res = await riderFetch<{
       accessToken: string;
       rider: { status: string; statusReason?: string };
-    }>('/auth/firebase', {
+    }>('/v1/rider/auth/firebase', {
       method: 'POST',
       body: JSON.stringify({ idToken }),
     });

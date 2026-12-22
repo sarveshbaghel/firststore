@@ -51,7 +51,7 @@ export default function PartnerLoginPage() {
     const res = await partnerFetch<{
       accessToken: string;
       staff: PartnerStaff;
-    }>('/auth/firebase', {
+    }>('/v1/partner/auth/firebase', {
       method: 'POST',
       body: JSON.stringify({ idToken }),
     });
@@ -127,7 +127,7 @@ export default function PartnerLoginPage() {
       const res = await partnerFetch<{
         accessToken: string;
         staff: PartnerStaff;
-      }>('/auth/login', {
+      }>('/v1/partner/auth/login', {
         method: 'POST',
         body: JSON.stringify({ phone: cleanPhone, pin }),
       });

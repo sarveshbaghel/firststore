@@ -69,7 +69,7 @@ export default function PartnerSignupPage() {
       accessToken?: string;
       staff?: PartnerStaff;
       status?: string;
-    }>('/auth/signup', {
+    }>('/v1/partner/auth/signup', {
       method: 'POST',
       body: JSON.stringify({
         idToken,

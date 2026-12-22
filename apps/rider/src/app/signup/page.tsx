@@ -68,7 +68,7 @@ export default function RiderSignupPage() {
 
   const completeSignup = async (idToken: string) => {
     const cleanPhone = phone.replace(/\D/g, '');
-    const res = await riderFetch<{ accessToken: string }>('/auth/signup', {
+    const res = await riderFetch<{ accessToken: string }>('/v1/rider/auth/signup', {
       method: 'POST',
       body: JSON.stringify({
         idToken,

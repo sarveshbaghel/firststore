@@ -1,183 +1,201 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bike, Phone, ShieldCheck } from 'lucide-react';
-import type { ConfirmationResult } from 'firebase/auth';
+import { Bike, Lock, Mail } from 'lucide-react';
 import { ApiError, riderFetch } from '../../lib/api';
 import { useRider } from '../../lib/rider-context';
-import { mapFirebaseAuthError, sendFirebasePhoneOtp } from '../../lib/firebase';
+import {
+  mapFirebaseAuthError,
+  signInWithEmailFirebase,
+  signInWithGoogleFirebase,
+} from '../../lib/firebase';
+
+function GoogleLogo() {
+  return (
+    <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
 
 export default function RiderLoginPage() {
   const router = useRouter();
   const { loginWithToken, unlockAudio } = useRider();
 
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [resendIn, setResendIn] = useState(0);
-  const [fbConfirm, setFbConfirm] = useState<ConfirmationResult | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    const id = setTimeout(() => setResendIn((s) => s - 1), 1000);
-    return () => clearTimeout(id);
-  }, [resendIn]);
-
-  const handleSendOtp = async (e?: React.FormEvent) => {
-    e?.preventDefault();
+  const completeFirebaseExchange = async (idToken: string) => {
+    const res = await riderFetch<{
+      accessToken: string;
+      rider: { status: string; statusReason?: string };
+    }>('/auth/firebase', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+    await loginWithToken(res.accessToken);
     unlockAudio();
-    if (!/^[6-9]\d{9}$/.test(phone.trim())) {
-      setError('Enter a valid 10-digit Indian mobile number.');
-      return;
+    if (res.rider.status === 'pending_kyc') {
+      router.replace('/onboarding');
+    } else if (res.rider.status === 'under_review' || res.rider.status === 'rejected') {
+      router.replace(
+        `/status?state=${res.rider.status}&reason=${encodeURIComponent(res.rider.statusReason || '')}`,
+      );
+    } else {
+      router.replace('/');
     }
+  };
+
+  const handleError = (err: unknown) => {
+    if (err instanceof ApiError) {
+      if (err.code === 'NOT_REGISTERED') {
+        setError('No rider account found for this login. Please sign up first.');
+        return;
+      }
+      setError(err.message);
+    } else {
+      setError(mapFirebaseAuthError(err));
+    }
+  };
+
+  const handleGoogleLogin = async () => {
     setError('');
     setBusy(true);
     try {
-      const confirmation = await sendFirebasePhoneOtp(phone.trim(), 'rider-recaptcha');
-      setFbConfirm(confirmation);
-      setOtpSent(true);
-      setResendIn(30);
+      const { idToken } = await signInWithGoogleFirebase();
+      await completeFirebaseExchange(idToken);
     } catch (err) {
-      setError(mapFirebaseAuthError(err));
+      handleError(err);
     } finally {
       setBusy(false);
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fbConfirm) {
-      setError('Please request an OTP first.');
+    setError('');
+    if (!email.trim() || !password) {
+      setError('Enter your email and password.');
       return;
     }
-    unlockAudio();
-    setError('');
     setBusy(true);
     try {
-      const cred = await fbConfirm.confirm(otp.trim());
-      const idToken = await cred.user.getIdToken();
-      const res = await riderFetch<{ accessToken: string; rider: { status: string; statusReason?: string } }>(
-        '/v1/rider/auth/firebase',
-        { method: 'POST', body: JSON.stringify({ idToken }) }
-      );
-      await loginWithToken(res.accessToken);
-      if (res.rider.status === 'pending_kyc') {
-        router.replace('/onboarding');
-      } else if (res.rider.status === 'under_review' || res.rider.status === 'rejected') {
-        router.replace(
-          `/status?state=${res.rider.status}&reason=${encodeURIComponent(res.rider.statusReason || '')}`
-        );
-      } else {
-        router.replace('/');
-      }
+      const idToken = await signInWithEmailFirebase(email, password);
+      await completeFirebaseExchange(idToken);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : mapFirebaseAuthError(err));
+      handleError(err);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-dvh bg-background flex items-center justify-center px-4 py-8">
-      <div className="w-full max-w-md bg-surface rounded-2xl border border-border shadow-lg p-6 sm:p-8 space-y-6">
-        <div className="flex items-center gap-3">
-          <div className="h-12 w-12 rounded-xl bg-primary text-white flex items-center justify-center">
+    <div className="min-h-dvh flex items-center justify-center bg-[#FAF7F4] px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl border border-[#E5E0D8] bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-6 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1F7A4D] text-white">
             <Bike className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-text-primary">FirstStore Rider</h1>
-            <p className="text-xs text-text-secondary">10–15 Min Delivery Partner App</p>
+            <h1 className="text-xl font-bold text-[#1F2937]">FirstStore Rider</h1>
+            <p className="text-xs text-[#6B7280]">10-Minute Delivery Partner App</p>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-700 font-medium">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
+          >
             {error}
           </div>
         )}
 
-        <form onSubmit={otpSent ? handleLogin : handleSendOtp} className="space-y-4">
-          <div className="space-y-1.5">
-            <label htmlFor="rider-phone" className="block text-sm font-semibold text-text-primary">
-              Registered Mobile Number
-            </label>
-            <div className="relative">
-              <Phone className="h-4 w-4 text-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="rider-phone"
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                required
-                disabled={otpSent}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                placeholder="10-digit mobile number"
-                className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-border bg-surface text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:bg-background"
-              />
-            </div>
+        <div className="space-y-4">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleGoogleLogin}
+            className="min-h-[48px] w-full flex items-center justify-center gap-3 rounded-xl border border-[#D1D5DB] bg-white px-4 py-3 text-sm font-semibold text-[#1F2937] hover:bg-[#FAF7F4] disabled:opacity-60"
+          >
+            <GoogleLogo />
+            <span>{busy ? 'Signing in...' : 'Sign in with Google'}</span>
+          </button>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[#E5E0D8]" />
+            <span className="mx-3 shrink-0 text-xs font-medium uppercase tracking-wide text-[#6B7280]">
+              or with email
+            </span>
+            <div className="flex-grow border-t border-[#E5E0D8]" />
           </div>
 
-          {otpSent && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpSent(false);
-                    setOtp('');
-                    setFbConfirm(null);
-                  }}
-                  className="font-bold text-primary underline"
-                >
-                  Change number
-                </button>
-                <button
-                  type="button"
-                  disabled={resendIn > 0 || busy}
-                  onClick={() => handleSendOtp()}
-                  className="font-bold text-primary disabled:text-text-secondary"
-                >
-                  {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
-                </button>
-              </div>
+          <form onSubmit={handleEmailLogin} className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-[#1F2937]">
+                Email Address
+              </label>
               <div className="relative">
-                <ShieldCheck className="h-4 w-4 text-text-secondary absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#6B7280]" />
                 <input
-                  id="rider-otp"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoFocus
-                  required
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Enter 6-digit OTP"
-                  className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-border bg-surface text-base tracking-[0.3em] font-bold focus:outline-none focus:ring-2 focus:ring-primary"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="rider@firststore.in"
+                  className="min-h-[44px] w-full rounded-xl border border-[#D1D5DB] bg-white pl-10 pr-3 py-2.5 text-base text-[#1F2937] outline-none focus:border-[#1F7A4D] focus:ring-2 focus:ring-[#1F7A4D]/20 sm:text-sm"
                 />
               </div>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full min-h-[48px] rounded-xl bg-primary hover:bg-primary-dark text-white font-bold text-sm transition disabled:opacity-60"
-          >
-            {busy ? 'Please wait...' : otpSent ? 'Verify & Sign In' : 'Send OTP'}
-          </button>
-        </form>
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-[#1F2937]">Password</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#6B7280]" />
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="min-h-[44px] w-full rounded-xl border border-[#D1D5DB] bg-white pl-10 pr-3 py-2.5 text-base text-[#1F2937] outline-none focus:border-[#1F7A4D] focus:ring-2 focus:ring-[#1F7A4D]/20 sm:text-sm"
+                />
+              </div>
+            </div>
 
-        <div id="rider-recaptcha" />
+            <button
+              type="submit"
+              disabled={busy}
+              className="min-h-[48px] w-full rounded-xl bg-[#1F7A4D] px-4 py-3 text-sm font-bold text-white hover:bg-[#165A38] disabled:opacity-60"
+            >
+              {busy ? 'Signing in...' : 'Sign In with Email'}
+            </button>
+          </form>
+        </div>
 
-        <div className="text-center text-xs text-text-secondary pt-2 border-t border-border">
-          New delivery partner?{' '}
-          <Link href="/signup" className="font-bold text-primary underline">
-            Sign Up
+        <div className="mt-5 text-center text-sm text-[#4B5563]">
+          New to FirstStore?{' '}
+          <Link href="/signup" className="font-semibold text-[#1F7A4D] hover:underline">
+            Register as a Rider
           </Link>
         </div>
       </div>

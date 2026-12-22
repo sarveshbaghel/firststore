@@ -169,12 +169,11 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
-      if (!fb.phone) {
-        return next(Errors.badRequest('Firebase phone verification is required for Partner login'));
-      }
-      const staff = await StaffUser.findOne({
-        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
-      });
+      const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }];
+      if (fb.email) orClauses.push({ email: fb.email });
+      if (fb.phone) orClauses.push({ phone: fb.phone });
+
+      const staff = await StaffUser.findOne({ $or: orClauses });
       if (!staff) {
         return next(Errors.notFound('Partner account not found. Please sign up first.'));
       }
@@ -201,9 +200,8 @@ router.post(
       if (!staff.isActive) {
         return next(Errors.forbidden('Your store staff account is deactivated.'));
       }
-      if (!staff.firebaseUid) {
-        staff.firebaseUid = fb.uid;
-      }
+      if (!staff.firebaseUid) staff.firebaseUid = fb.uid;
+      if (!staff.email && fb.email) staff.email = fb.email;
       await staff.save();
 
       const stores = await Store.find({ _id: { $in: staff.storeIds } })
@@ -246,6 +244,7 @@ router.post(
     body: z.object({
       idToken: z.string().min(20),
       name: z.string().trim().min(2).max(80),
+      phone: phoneSchema,
       businessName: z.string().trim().min(2).max(120),
       city: z.string().trim().min(2).max(60),
       address: z.string().trim().min(5).max(300),
@@ -255,19 +254,18 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
-      if (!fb.phone) {
-        return next(Errors.badRequest('Verified Firebase phone number is required'));
-      }
+      const verifiedPhone = fb.phone || req.body.phone;
 
-      const existing = await StaffUser.findOne({
-        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
-      });
+      const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }, { phone: verifiedPhone }];
+      if (fb.email) orClauses.push({ email: fb.email });
+      const existing = await StaffUser.findOne({ $or: orClauses });
 
       if (existing) {
         if (existing.status === 'invited') {
           existing.status = 'approved';
           existing.isActive = true;
           existing.firebaseUid = fb.uid;
+          if (fb.email && !existing.email) existing.email = fb.email;
           await existing.save();
 
           const stores = await Store.find({ _id: { $in: existing.storeIds } })
@@ -298,12 +296,13 @@ router.post(
           });
           return;
         }
-        return next(Errors.conflict('A partner account or application already exists for this phone. Please log in.'));
+        return next(Errors.conflict('A partner account or application already exists. Please log in.'));
       }
 
       const application = await StaffUser.create({
         name: req.body.name,
-        phone: fb.phone,
+        phone: verifiedPhone,
+        email: fb.email,
         firebaseUid: fb.uid,
         role: 'owner',
         status: 'pending',

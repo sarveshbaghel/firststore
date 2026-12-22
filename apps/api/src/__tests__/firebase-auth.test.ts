@@ -72,16 +72,18 @@ afterAll(async () => {
   if (mongoServer) await mongoServer.stop();
 });
 
-describe('Firebase Phone Auth for Partner & Rider', () => {
-  it('handles partner signup -> pending block -> admin approval -> login + uid link', async () => {
+describe('Firebase Google & Email Auth for Partner & Rider', () => {
+  it('handles partner signup -> pending block -> admin approval -> login + uid/email link', async () => {
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_partner_new_1',
-      phone: '9666666670',
+      email: 'newpartner@firststore.in',
+      name: 'New Partner',
     });
 
     const signup = await request(app).post('/v1/partner/auth/signup').send({
       idToken: 'mock-firebase-id-token-123456',
       name: 'New Partner',
+      phone: '9666666670',
       businessName: 'New Mart',
       city: 'Jaipur',
       address: '123 Main Road, Jaipur',
@@ -110,7 +112,7 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
       .send({ action: 'approve' });
     expect(approve.status).toBe(200);
 
-    // Approved partner logs in cleanly
+    // Approved partner logs in cleanly with Google/Email Firebase token
     const okLogin = await request(app)
       .post('/v1/partner/auth/firebase')
       .send({ idToken: 'mock-firebase-id-token-123456' });
@@ -119,7 +121,7 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
     spy.mockRestore();
   });
 
-  it('activates invited staff preserving assigned role & stores without duplicates', async () => {
+  it('activates invited staff via signup phone match preserving assigned role & stores without duplicates', async () => {
     await StaffUser.create({
       name: 'Invited Picker',
       phone: '9666666671',
@@ -132,13 +134,20 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
 
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_invited_picker_1',
-      phone: '9666666671',
+      email: 'invited.picker@firststore.in',
     });
 
-    const res = await request(app)
-      .post('/v1/partner/auth/firebase')
-      .send({ idToken: 'mock-firebase-id-token-123456' });
+    const res = await request(app).post('/v1/partner/auth/signup').send({
+      idToken: 'mock-firebase-id-token-123456',
+      name: 'Invited Picker',
+      phone: '9666666671',
+      businessName: 'FB Mart',
+      city: 'Jaipur',
+      address: 'Store Address',
+      consentGiven: true,
+    });
     expect(res.status).toBe(200);
+    expect(res.body.activatedInvited).toBe(true);
     expect(res.body.staff.role).toBe('picker');
     expect(res.body.staff.stores.length).toBe(1);
 
@@ -147,18 +156,19 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
     spy.mockRestore();
   });
 
-  it('links existing rider by phone, supports rider signup, blocks blocked rider, rejects expired token & isolates rider token from partner', async () => {
+  it('links existing rider by email, supports rider signup, blocks blocked rider, rejects expired token & isolates rider token from partner', async () => {
     await Rider.create({
       riderCode: 'RDR-FB-1',
       name: 'Existing Rider',
       phone: '9766666670',
+      email: 'existing.rider@firststore.in',
       city: 'Jaipur',
       status: 'approved',
     });
 
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_existing_rider_1',
-      phone: '9766666670',
+      email: 'existing.rider@firststore.in',
     });
 
     const loginExisting = await request(app)
@@ -176,11 +186,15 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
       .set('Authorization', `Bearer ${riderToken}`);
     expect(crossApp.status).toBe(401);
 
-    // New rider signup
-    spy.mockResolvedValueOnce({ uid: 'fb_new_rider_2', phone: '9766666671' });
+    // New rider signup with email + phone in body
+    spy.mockResolvedValueOnce({
+      uid: 'fb_new_rider_2',
+      email: 'new.rider@firststore.in',
+    });
     const riderSignup = await request(app).post('/v1/rider/auth/signup').send({
       idToken: 'mock-firebase-id-token-123456',
       name: 'New Rider',
+      phone: '9766666671',
       city: 'Jaipur',
       vehicleType: 'ev',
       consentGiven: true,
@@ -193,11 +207,15 @@ describe('Firebase Phone Auth for Partner & Rider', () => {
       riderCode: 'RDR-FB-BLK',
       name: 'Blocked Rider',
       phone: '9766666672',
+      email: 'blocked.rider@firststore.in',
       city: 'Jaipur',
       status: 'blocked',
       blockReason: 'Fraud',
     });
-    spy.mockResolvedValueOnce({ uid: 'fb_blk_rider', phone: '9766666672' });
+    spy.mockResolvedValueOnce({
+      uid: 'fb_blk_rider',
+      email: 'blocked.rider@firststore.in',
+    });
     const blkLogin = await request(app)
       .post('/v1/rider/auth/firebase')
       .send({ idToken: 'mock-firebase-id-token-123456' });

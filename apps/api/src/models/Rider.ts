@@ -13,6 +13,7 @@ export interface IRider extends Document {
   riderCode: string;
   name: string;
   phone: string;
+  email?: string;
   firebaseUid?: string;
   city: string;
   assignedStoreId?: mongoose.Types.ObjectId;
@@ -59,6 +60,7 @@ const riderSchema = new Schema<IRider>(
     riderCode: { type: String, required: true, unique: true },
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, unique: true, trim: true },
+    email: { type: String, lowercase: true, trim: true, unique: true, sparse: true },
     firebaseUid: { type: String, unique: true, sparse: true },
     city: { type: String, required: true, trim: true, index: true },
     assignedStoreId: { type: Schema.Types.ObjectId, ref: 'Store', index: true },

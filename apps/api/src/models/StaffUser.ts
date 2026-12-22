@@ -6,6 +6,7 @@ export type PartnerAccountStatus = 'pending' | 'approved' | 'rejected' | 'invite
 export interface IStaffUser extends Document {
   name: string;
   phone: string;
+  email?: string;
   firebaseUid?: string;
   role: PartnerRole;
   status: PartnerAccountStatus;
@@ -32,6 +33,7 @@ const staffUserSchema = new Schema<IStaffUser>(
   {
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, unique: true, trim: true },
+    email: { type: String, lowercase: true, trim: true, unique: true, sparse: true },
     firebaseUid: { type: String, unique: true, sparse: true },
     role: { type: String, enum: ['owner', 'store_manager', 'picker'], required: true },
     status: {

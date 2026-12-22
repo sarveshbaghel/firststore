@@ -273,12 +273,11 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
-      if (!fb.phone) {
-        return next(Errors.badRequest('Firebase phone verification is required for Rider login'));
-      }
-      const rider = await Rider.findOne({
-        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
-      });
+      const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }];
+      if (fb.email) orClauses.push({ email: fb.email });
+      if (fb.phone) orClauses.push({ phone: fb.phone });
+
+      const rider = await Rider.findOne({ $or: orClauses });
       if (!rider) {
         return next(Errors.notFound('Rider account not found. Please sign up first.'));
       }
@@ -291,10 +290,9 @@ router.post(
         );
       }
 
-      if (!rider.firebaseUid) {
-        rider.firebaseUid = fb.uid;
-        await rider.save();
-      }
+      if (!rider.firebaseUid) rider.firebaseUid = fb.uid;
+      if (!rider.email && fb.email) rider.email = fb.email;
+      await rider.save();
 
       const { accessToken: token, refreshToken } = await issueTokenPair(rider.id, 'rider', {
         id: rider.id,
@@ -333,6 +331,7 @@ router.post(
     body: z.object({
       idToken: z.string().min(20),
       name: z.string().trim().min(2).max(80),
+      phone: phoneSchema,
       city: z.string().trim().min(2).max(60),
       vehicleType: z.enum(['bike', 'scooter', 'bicycle', 'ev']),
       consentGiven: z.literal(true),
@@ -341,21 +340,21 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
-      if (!fb.phone) {
-        return next(Errors.badRequest('Verified Firebase phone number is required'));
-      }
-      const existing = await Rider.findOne({
-        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
-      });
+      const verifiedPhone = fb.phone || req.body.phone;
+      const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }, { phone: verifiedPhone }];
+      if (fb.email) orClauses.push({ email: fb.email });
+
+      const existing = await Rider.findOne({ $or: orClauses });
       if (existing) {
-        return next(Errors.conflict('A rider account already exists for this phone. Please log in.'));
+        return next(Errors.conflict('A rider account already exists. Please log in.'));
       }
 
       const count = await Rider.countDocuments();
       const rider = await Rider.create({
         riderCode: `RDR-${100001 + count}`,
         name: req.body.name,
-        phone: fb.phone,
+        phone: verifiedPhone,
+        email: fb.email,
         firebaseUid: fb.uid,
         city: req.body.city,
         vehicleType: req.body.vehicleType,

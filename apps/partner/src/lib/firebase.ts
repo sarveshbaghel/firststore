@@ -1,11 +1,12 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAnalytics, isSupported } from 'firebase/analytics';
+import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import {
   getAuth,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signOut,
-  ConfirmationResult,
+  type Auth,
 } from 'firebase/auth';
 
 const firebaseConfig = {
@@ -18,59 +19,81 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || 'G-E3MP9PYGKM',
 };
 
-export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-export const firebaseAuth = typeof window !== 'undefined' ? getAuth(firebaseApp) : null;
+let cachedApp: FirebaseApp | null = null;
+let cachedAuth: Auth | null = null;
 
-if (typeof window !== 'undefined') {
-  isSupported()
-    .then((ok) => {
-      if (ok) getAnalytics(firebaseApp);
-    })
-    .catch(() => {});
+export function getFirebaseApp(): FirebaseApp {
+  if (!cachedApp) {
+    cachedApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  }
+  return cachedApp;
 }
 
-const verifierCache = new Map<string, RecaptchaVerifier>();
-
-export function getOrCreateRecaptcha(containerId: string): RecaptchaVerifier {
-  if (!firebaseAuth) throw new Error('Firebase Auth unavailable on server');
-  const existing = verifierCache.get(containerId);
-  if (existing) return existing;
-  const verifier = new RecaptchaVerifier(firebaseAuth, containerId, { size: 'invisible' });
-  verifierCache.set(containerId, verifier);
-  return verifier;
+export function getFirebaseAuth(): Auth {
+  if (!cachedAuth) {
+    cachedAuth = getAuth(getFirebaseApp());
+  }
+  return cachedAuth;
 }
 
-export async function sendFirebasePhoneOtp(
-  phone10: string,
-  containerId: string
-): Promise<ConfirmationResult> {
-  if (!firebaseAuth) throw new Error('Firebase Auth unavailable on server');
-  const verifier = getOrCreateRecaptcha(containerId);
-  return signInWithPhoneNumber(firebaseAuth, `+91${phone10}`, verifier);
+export async function signInWithGoogleFirebase(): Promise<{ idToken: string; email: string | null; displayName: string | null }> {
+  const auth = getFirebaseAuth();
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  const cred = await signInWithPopup(auth, provider);
+  const idToken = await cred.user.getIdToken(true);
+  return {
+    idToken,
+    email: cred.user.email,
+    displayName: cred.user.displayName,
+  };
+}
+
+export async function signInWithEmailFirebase(email: string, password: string): Promise<string> {
+  const auth = getFirebaseAuth();
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return cred.user.getIdToken(true);
+}
+
+export async function signUpWithEmailFirebase(email: string, password: string): Promise<string> {
+  const auth = getFirebaseAuth();
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  return cred.user.getIdToken(true);
 }
 
 export async function signOutFirebase(): Promise<void> {
-  if (firebaseAuth) {
-    await signOut(firebaseAuth).catch(() => {});
+  try {
+    await signOut(getFirebaseAuth());
+  } catch {
+    // Ignore if Firebase wasn't initialized yet
   }
 }
 
 export function mapFirebaseAuthError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   switch (code) {
-    case 'auth/invalid-verification-code':
-      return 'Incorrect OTP. Please check the 6-digit code and try again.';
-    case 'auth/code-expired':
-      return 'OTP has expired. Please request a new code.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password. Please check and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Please sign in instead.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Google sign-in popup was closed before completing.';
+    case 'auth/popup-blocked':
+      return 'Popup was blocked by your browser. Please allow popups and try again.';
     case 'auth/too-many-requests':
-      return 'Too many OTP attempts. Please wait a few minutes and try again.';
-    case 'auth/captcha-check-failed':
-      return 'reCAPTCHA verification failed. Please refresh and try again.';
+      return 'Too many attempts. Please wait a few minutes before trying again.';
     case 'auth/network-request-failed':
-      return 'Network error while contacting Firebase. Check your connection.';
-    case 'auth/invalid-phone-number':
-      return 'Enter a valid 10-digit Indian mobile number.';
+      return 'Network error while connecting to Firebase. Check your internet connection.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
     default:
-      return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+      return (err as Error)?.message || 'Authentication failed. Please try again.';
   }
 }

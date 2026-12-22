@@ -28,20 +28,32 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const { token, showToast } = useCustomer();
 
-  const [order, setOrder] = useState<OrderDetail | null>(null);
+  const [order, setOrder] = useState<OrderDetail & { paymentStatus?: string; paymentMode?: string } | null>(null);
   const [riderLoc, setRiderLoc] = useState<{ lat: number; lng: number; ts: number } | null>(null);
   const [stars, setStars] = useState(5);
   const [issueText, setIssueText] = useState('');
+  const [issuePhoto, setIssuePhoto] = useState('');
   const [showIssue, setShowIssue] = useState(false);
+  const [chatMessages, setChatMessages] = useState<{ sender: string; text: string; at: string }[]>([]);
+  const [chatText, setChatText] = useState('');
 
   const loadOrder = useCallback(async () => {
     if (!token) return;
-    const res = await fetch(`${API_BASE}/customer/orders/${id}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const [res, chatRes] = await Promise.all([
+      fetch(`${API_BASE}/customer/orders/${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      fetch(`${API_BASE}/customer/orders/${id}/chat`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    ]);
     if (res.ok) {
       const d = await res.json();
       setOrder(d.order);
+    }
+    if (chatRes.ok) {
+      const c = await chatRes.json();
+      setChatMessages(c.messages || []);
     }
   }, [id, token]);
 
@@ -51,6 +63,9 @@ export default function OrderDetailPage() {
     socket.emit('join:order', id);
     socket.on('order:status', () => loadOrder());
     socket.on('order:updated', () => loadOrder());
+    socket.on('order:chat', (msg: { sender: string; text: string; at: string }) => {
+      setChatMessages((prev) => [...prev, msg]);
+    });
     socket.on('rider:location', (loc: { lat: number; lng: number; ts: number }) => {
       setRiderLoc(loc);
     });
@@ -91,11 +106,30 @@ export default function OrderDetailPage() {
     const res = await fetch(`${API_BASE}/customer/orders/${id}/issue`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ category: 'missing_item', description: issueText }),
+      body: JSON.stringify({
+        category: 'missing_item',
+        description: issueText,
+        photo: issuePhoto || undefined,
+      }),
     });
     if (res.ok) {
       showToast('Issue & refund request submitted');
       setShowIssue(false);
+      setIssuePhoto('');
+      loadOrder();
+    }
+  }
+
+  async function handleSendChat(e: React.FormEvent) {
+    e.preventDefault();
+    if (!chatText.trim()) return;
+    const res = await fetch(`${API_BASE}/customer/orders/${id}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ text: chatText.trim() }),
+    });
+    if (res.ok) {
+      setChatText('');
     }
   }
 
@@ -229,6 +263,38 @@ export default function OrderDetailPage() {
             </div>
           )}
 
+          {/* Support Chat */}
+          <div className="bg-surface rounded-2xl border border-border p-4 space-y-3">
+            <div className="text-xs font-bold text-text-primary">Order Support Chat</div>
+            <div className="max-h-40 overflow-y-auto space-y-2 text-xs">
+              {chatMessages.length === 0 ? (
+                <p className="text-text-secondary">Need help? Send a message to support.</p>
+              ) : (
+                chatMessages.map((m, idx) => (
+                  <div key={idx} className="rounded-lg bg-background p-2">
+                    <span className="font-bold">{m.sender}: </span>
+                    <span>{m.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <form onSubmit={handleSendChat} className="flex gap-2">
+              <input
+                type="text"
+                value={chatText}
+                onChange={(e) => setChatText(e.target.value)}
+                placeholder="Type a message..."
+                className="flex-1 min-h-[44px] px-3 rounded-xl border border-border text-base sm:text-xs"
+              />
+              <button
+                type="submit"
+                className="min-h-[44px] px-4 rounded-xl bg-primary text-white text-xs font-semibold"
+              >
+                Send
+              </button>
+            </form>
+          </div>
+
           {/* Actions */}
           <div className="flex flex-col sm:flex-row gap-2">
             {canCancel ? (
@@ -266,6 +332,18 @@ export default function OrderDetailPage() {
               onChange={(e) => setIssueText(e.target.value)}
               className="w-full p-3 border border-border rounded-xl text-base sm:text-xs"
               rows={3}
+            />
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => setIssuePhoto(String(reader.result || ''));
+                reader.readAsDataURL(file);
+              }}
+              className="w-full text-xs"
             />
             <div className="flex gap-2">
               <button

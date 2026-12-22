@@ -25,6 +25,8 @@ import userRoutes from './modules/users/users.routes';
 import customerAppRoutes from './modules/customer-api/customer.routes';
 import partnerAppRoutes from './modules/partner-api/partner.routes';
 import riderAppRoutes from './modules/rider-api/rider.routes';
+import razorpayWebhookRoutes from './modules/webhooks/razorpay.routes';
+import { storageProvider } from './services/storageProvider';
 
 export function createApp() {
   const app = express();
@@ -49,6 +51,10 @@ export function createApp() {
       credentials: true,
     })
   );
+
+  // Raw-body webhook BEFORE express.json() so HMAC signature verification sees exact bytes
+  app.use('/v1/webhooks', express.raw({ type: 'application/json', limit: '2mb' }), razorpayWebhookRoutes);
+
   app.use(express.json({ limit: '5mb' }));
   app.use((req, _res, next) => {
     if (req.body && typeof req.body === 'object') {
@@ -103,6 +109,24 @@ export function createApp() {
   app.use('/v1/customer', customerAppRoutes);
   app.use('/v1/partner', partnerAppRoutes);
   app.use('/v1/rider', riderAppRoutes);
+
+  // Signed private object retrieval
+  app.get('/v1/files/:key', async (req, res) => {
+    const key = String(req.params.key || '');
+    const expires = String(req.query.expires || '');
+    const sig = String(req.query.sig || '');
+    if (!storageProvider.verifySignedPath(key, expires, sig)) {
+      res.status(403).json({ code: 'FORBIDDEN', message: 'Invalid or expired file link' });
+      return;
+    }
+    const obj = await storageProvider.readObject(key);
+    if (!obj) {
+      res.status(404).json({ code: 'NOT_FOUND', message: 'File not found' });
+      return;
+    }
+    res.setHeader('Content-Type', obj.mimeType);
+    res.send(obj.buffer);
+  });
 
   app.use((_req, res) => {
     res.status(404).json({ code: 'NOT_FOUND', message: 'Endpoint not found' });

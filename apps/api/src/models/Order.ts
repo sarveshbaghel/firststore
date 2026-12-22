@@ -60,6 +60,8 @@ export interface IOrder extends Document {
   leaveAtDoor: boolean;
   paymentMode: 'upi' | 'card' | 'netbanking' | 'wallet' | 'cod';
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
+  paymentOrderId?: string;
+  paymentId?: string;
   status: OrderStatus;
   handoverCode: string;
   deliveryOtp: string;
@@ -147,6 +149,8 @@ const orderSchema = new Schema<IOrder>(
     leaveAtDoor: { type: Boolean, default: false },
     paymentMode: { type: String, enum: ['upi', 'card', 'netbanking', 'wallet', 'cod'], required: true },
     paymentStatus: { type: String, enum: ['pending', 'paid', 'failed', 'refunded'], default: 'pending' },
+    paymentOrderId: { type: String, index: true },
+    paymentId: { type: String },
     status: { type: String, enum: ORDER_STATUSES, default: 'placed', index: true },
     handoverCode: { type: String, required: true },
     deliveryOtp: { type: String, required: true },

@@ -21,6 +21,8 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
 import { withTransaction } from '../../utils/dbTx';
+import { paymentProvider } from '../../services/paymentProvider';
+import { storageProvider } from '../../services/storageProvider';
 
 const router = Router();
 const customerAuthLimiter = rateLimit({
@@ -702,24 +704,12 @@ router.post(
   validate({ body: z.object({ amount: z.number().positive() }) }),
   async (req, res, next) => {
     try {
-      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
-        return next(Errors.badRequest('Razorpay is not configured on the server'));
-      }
-      const razorpay = new Razorpay({
-        key_id: env.RAZORPAY_KEY_ID,
-        key_secret: env.RAZORPAY_KEY_SECRET,
-      });
-      const amountPaise = Math.round(req.body.amount * 100);
-      const rzpOrder = await razorpay.orders.create({
-        amount: amountPaise,
-        currency: 'INR',
-        receipt: `fs_${Date.now()}`,
-      });
+      const order = await paymentProvider.createOrder(req.body.amount, `fs_${Date.now()}`);
       res.json({
-        orderId: rzpOrder.id,
-        amount: rzpOrder.amount,
-        currency: rzpOrder.currency,
-        keyId: env.RAZORPAY_KEY_ID,
+        orderId: order.orderId,
+        amount: order.amountPaise,
+        currency: order.currency,
+        keyId: order.keyId,
       });
     } catch (err) {
       next(err);
@@ -1091,6 +1081,12 @@ router.post('/orders/:id/issue', requireCustomerAuth, async (req, res, next) => 
     const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
     if (!order) return next(Errors.notFound('Order'));
 
+    const attachments: string[] = [];
+    if (typeof req.body.photo === 'string' && req.body.photo.startsWith('data:')) {
+      const stored = await storageProvider.putDataUrl(req.body.photo, `ticket-${order.orderNumber}`);
+      attachments.push(storageProvider.getSignedPath(stored.key, 3600));
+    }
+
     const ticket = await SupportTicket.create({
       ticketNumber: `TKT-${Date.now().toString().slice(-6)}`,
       customerId: req.customer!.id,
@@ -1103,6 +1099,7 @@ router.post('/orders/:id/issue', requireCustomerAuth, async (req, res, next) => 
       channel: 'chat',
       status: 'open',
       slaDueAt: new Date(Date.now() + 5 * 60 * 1000),
+      attachments,
       messages: [
         {
           sender: req.customer!.name,
@@ -1135,6 +1132,92 @@ router.post('/orders/:id/issue', requireCustomerAuth, async (req, res, next) => 
     next(err);
   }
 });
+
+router.post(
+  '/orders/:id/retry-payment',
+  requireCustomerAuth,
+  idempotencyGuard,
+  validate({
+    body: z.object({
+      razorpay_order_id: z.string(),
+      razorpay_payment_id: z.string(),
+      razorpay_signature: z.string(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
+      if (!order) return next(Errors.notFound('Order'));
+      if (order.paymentStatus === 'paid') {
+        res.json({ order });
+        return;
+      }
+      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
+      if (!paymentProvider.verifyPaymentSignature(razorpay_order_id, razorpay_payment_id, razorpay_signature)) {
+        return next(Errors.badRequest('Payment signature verification failed'));
+      }
+      order.paymentStatus = 'paid';
+      order.paymentOrderId = razorpay_order_id;
+      order.paymentId = razorpay_payment_id;
+      await order.save();
+      getIO()?.to(`order:${order.id}`).emit('order:updated', { orderId: order.id, paymentStatus: 'paid' });
+      res.json({ order });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.get('/orders/:id/chat', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id }).lean();
+    if (!order) return next(Errors.notFound('Order'));
+    const tickets = await SupportTicket.find({ orderId: order._id }).sort({ createdAt: 1 }).lean();
+    const messages = tickets.flatMap((t) => t.messages || []);
+    res.json({ messages });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/orders/:id/chat',
+  requireCustomerAuth,
+  validate({ body: z.object({ text: z.string().trim().min(1).max(500) }) }),
+  async (req, res, next) => {
+    try {
+      const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id });
+      if (!order) return next(Errors.notFound('Order'));
+
+      let ticket = await SupportTicket.findOne({ orderId: order._id });
+      if (!ticket) {
+        ticket = await SupportTicket.create({
+          ticketNumber: `TKT-${Date.now().toString().slice(-6)}`,
+          customerId: req.customer!.id,
+          customerName: req.customer!.name,
+          customerPhone: req.customer!.phone,
+          orderId: order._id,
+          orderNumber: order.orderNumber,
+          category: 'other',
+          priority: 'medium',
+          channel: 'chat',
+          status: 'open',
+          slaDueAt: new Date(Date.now() + 5 * 60 * 1000),
+          messages: [],
+        });
+      }
+      const msg = { sender: req.customer!.name, text: req.body.text, at: new Date() };
+      ticket.messages.push(msg);
+      await ticket.save();
+
+      getIO()?.to(`order:${order.id}`).emit('order:chat', msg);
+      getIO()?.to('admin').emit('order:chat', { orderId: order.id, ticketId: ticket.id, ...msg });
+      res.status(201).json({ message: msg });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.post('/notify-me', async (req, res) => {
   res.json({ subscribed: true, message: "We'll notify you as soon as this is available!" });

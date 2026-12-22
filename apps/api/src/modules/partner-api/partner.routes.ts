@@ -20,6 +20,7 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 import { recordAudit } from '../../utils/audit';
 import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
+import { notificationService } from '../../services/notificationService';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
 
 const router = Router();
@@ -562,6 +563,12 @@ router.patch(
       }
 
       await inv.save();
+
+      if (inv.isAvailable && inv.onHand > 0 && (action === 'stock_in' || action === 'toggle_availability')) {
+        notificationService
+          .notifyRestock(inv.productId.toString(), 'Product')
+          .catch(() => {});
+      }
 
       await recordAudit({
         actorId: req.partner!.id,

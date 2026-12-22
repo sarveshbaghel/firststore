@@ -10,6 +10,8 @@ import { validate } from '../../middleware/validate';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { Errors } from '../../utils/errors';
 import { recordAudit } from '../../utils/audit';
+import { paymentProvider } from '../../services/paymentProvider';
+import { getIO } from '../../realtime/socket';
 
 const router = Router();
 
@@ -139,7 +141,17 @@ router.patch(
           return next(Errors.forbidden('Only Finance or Super Admin can process refunds'));
         }
         refund.status = 'processed';
-        refund.gatewayRef = `GW-${Date.now().toString().slice(-8)}`;
+        if (refund.destination === 'original_method') {
+          const ord = await Order.findById(refund.orderId);
+          const gw = await paymentProvider.createRefund(ord?.paymentId || '', refund.amount, refund.reason);
+          refund.gatewayRef = gw.refundId;
+          if (ord) {
+            ord.paymentStatus = 'refunded';
+            await ord.save();
+          }
+        } else {
+          refund.gatewayRef = `WLT-${Date.now().toString().slice(-8)}`;
+        }
 
         if (refund.destination === 'wallet' && refund.customerId) {
           await Customer.findByIdAndUpdate(refund.customerId, {
@@ -194,6 +206,32 @@ router.get('/tickets', requireAuth, requireModule('refunds'), async (req, res, n
   }
 });
 
+router.get('/tickets/sla', requireAuth, requireModule('refunds'), async (_req, res, next) => {
+  try {
+    const tickets = await SupportTicket.find().select('status createdAt firstRespondedAt').lean();
+    const responded = tickets.filter((t) => t.firstRespondedAt);
+    const avgResponseMins =
+      responded.length > 0
+        ? Math.round(
+            responded.reduce(
+              (s, t) =>
+                s + (new Date(t.firstRespondedAt!).getTime() - new Date(t.createdAt).getTime()) / 60000,
+              0
+            ) / responded.length
+          )
+        : 0;
+    res.json({
+      total: tickets.length,
+      open: tickets.filter((t) => t.status === 'open').length,
+      inProgress: tickets.filter((t) => t.status === 'in_progress').length,
+      resolved: tickets.filter((t) => t.status === 'resolved' || t.status === 'closed').length,
+      avgResponseMins,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch(
   '/tickets/:id/reply',
   requireAuth,
@@ -209,14 +247,20 @@ router.patch(
       const ticket = await SupportTicket.findById(req.params.id);
       if (!ticket) return next(Errors.notFound('SupportTicket'));
 
-      ticket.messages.push({
+      const msg = {
         sender: `${req.user!.name} (${req.user!.role})`,
         text: req.body.message,
         at: new Date(),
-      });
+      };
+      ticket.messages.push(msg);
+      if (!ticket.firstRespondedAt) ticket.firstRespondedAt = new Date();
       if (req.body.status) ticket.status = req.body.status;
       ticket.assigneeName = req.user!.name;
       await ticket.save();
+
+      if (ticket.orderId) {
+        getIO()?.to(`order:${ticket.orderId.toString()}`).emit('order:chat', msg);
+      }
 
       res.json({ ticket });
     } catch (err) {

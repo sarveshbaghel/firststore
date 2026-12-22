@@ -9,6 +9,12 @@ import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
 import { requireAuth } from '../../middleware/auth';
 import { recordAudit } from '../../utils/audit';
+import {
+  issueTokenPair,
+  revokeAllSubjectTokens,
+  revokeRefreshToken,
+  rotateRefreshToken,
+} from '../../utils/tokens';
 
 const router = Router();
 
@@ -176,7 +182,7 @@ router.post('/verify-otp', validate({ body: verifyOtpSchema }), async (req, res,
       req,
     });
 
-    const tokens = signTokens({
+    const tokens = await issueTokenPair(user.id, 'admin', {
       id: user.id,
       email: user.email,
       name: user.name,
@@ -185,7 +191,8 @@ router.post('/verify-otp', validate({ body: verifyOtpSchema }), async (req, res,
     });
 
     res.json({
-      ...tokens,
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -196,6 +203,40 @@ router.post('/verify-otp', validate({ body: verifyOtpSchema }), async (req, res,
         mustChangePassword: user.mustChangePassword,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/refresh',
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'admin', async (id) => {
+        const user = await AdminUser.findById(id).lean();
+        if (!user || user.status !== 'active') return null;
+        return {
+          id: user._id.toString(),
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          assignedRegions: user.assignedRegions,
+        };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -229,6 +270,7 @@ router.post(
       user.mustChangePassword = false;
       user.passwordChangedAt = new Date();
       await user.save();
+      await revokeAllSubjectTokens(user.id, 'admin');
 
       await recordAudit({
         actorId: user.id,

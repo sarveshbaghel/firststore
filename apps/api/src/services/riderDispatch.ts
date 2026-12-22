@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import mongoose from 'mongoose';
+import { canOrderTransition, OrderStatus } from '@firststore/shared';
 import { Order } from '../models/Order';
 import { Rider } from '../models/Rider';
 import { Store } from '../models/Store';
@@ -69,21 +70,23 @@ export type DeliveryStep =
   | 'delivered'
   | 'delivery_failed';
 
-const TRANSITIONS: Record<string, string[]> = {
-  packed: ['rider_assigned'],
-  rider_assigned: ['arrived_store', 'picked_up'],
+const MILESTONE_TRANSITIONS: Record<string, string[]> = {
+  rider_assigned: ['arrived_store'],
   arrived_store: ['picked_up'],
-  picked_up: ['out_for_delivery'],
-  out_for_delivery: ['arrived_customer', 'delivered', 'delivery_failed'],
+  out_for_delivery: ['arrived_customer'],
   arrived_customer: ['delivered', 'delivery_failed'],
-  delivered: [],
-  delivery_failed: [],
 };
 
 export function assertTransition(from: string, to: string, actor: 'rider' | 'partner' | 'admin' = 'rider'): void {
-  if (from === to) return; // Idempotent repeat check handled by callers
-  const allowed = TRANSITIONS[from] || [];
-  if (!allowed.includes(to)) {
+  if (from === to) return;
+  const milestoneOk = MILESTONE_TRANSITIONS[from]?.includes(to) ?? false;
+  const sharedOk =
+    from !== 'arrived_store' &&
+    from !== 'arrived_customer' &&
+    to !== 'arrived_store' &&
+    to !== 'arrived_customer' &&
+    canOrderTransition(from as OrderStatus, to as OrderStatus);
+  if (!milestoneOk && !sharedOk) {
     throw new AppError(409, 'ILLEGAL_TRANSITION', `Illegal transition from ${from} to ${to} by ${actor}`);
   }
 }

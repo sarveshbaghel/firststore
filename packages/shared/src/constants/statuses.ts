@@ -91,6 +91,11 @@ export type RiderStatus = (typeof RIDER_STATUSES)[number];
 export const TICKET_STATUSES = ['open', 'in_progress', 'waiting_on_customer', 'resolved', 'closed'] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+export function canOrderTransition(from: OrderStatus, to: OrderStatus): boolean {
+  if (from === to) return true;
+  return ALLOWED_ORDER_TRANSITIONS[from]?.includes(to) ?? false;
+}
+
 export const GST_SLABS = [0, 5, 12, 18, 28] as const;
 
 export function canTransition<T extends string>(

@@ -16,9 +16,11 @@ import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
 import { requirePartnerAuth } from '../../middleware/auth';
+import { idempotencyGuard } from '../../middleware/idempotency';
 import { recordAudit } from '../../utils/audit';
 import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
+import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
 
 const router = Router();
 const partnerAuthLimiter = rateLimit({
@@ -100,22 +102,19 @@ router.post(
         .select('name code address city status busyExtraMins rating')
         .lean();
 
-      const accessToken = jwt.sign(
-        {
-          id: staff.id,
-          phone: staff.phone,
-          name: staff.name,
-          role: staff.role,
-          franchiseId: staff.franchiseId.toString(),
-          storeIds: staff.storeIds.map((s) => s.toString()),
-          type: 'partner',
-        },
-        env.JWT_ACCESS_SECRET,
-        { expiresIn: '7d' }
-      );
+      const { accessToken, refreshToken } = await issueTokenPair(staff.id, 'partner', {
+        id: staff.id,
+        phone: staff.phone,
+        name: staff.name,
+        role: staff.role,
+        franchiseId: staff.franchiseId.toString(),
+        storeIds: staff.storeIds.map((s) => s.toString()),
+        type: 'partner',
+      });
 
       res.json({
         accessToken,
+        refreshToken,
         staff: {
           id: staff.id,
           name: staff.name,
@@ -131,6 +130,43 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/auth/refresh',
+  partnerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'partner', async (id) => {
+        const staff = await StaffUser.findById(id).lean();
+        if (!staff || !staff.isActive) return null;
+        return {
+          id: staff._id.toString(),
+          phone: staff.phone,
+          name: staff.name,
+          role: staff.role,
+          franchiseId: staff.franchiseId.toString(),
+          storeIds: staff.storeIds.map((s) => s.toString()),
+          type: 'partner',
+        };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/me', requirePartnerAuth, async (req, res, next) => {
   try {
@@ -695,7 +731,7 @@ router.get('/stores/:storeId/cod-deposits', requirePartnerAuth, async (req, res,
   }
 });
 
-router.post('/cod-deposits/:entryId/confirm', requirePartnerAuth, async (req, res, next) => {
+router.post('/cod-deposits/:entryId/confirm', requirePartnerAuth, idempotencyGuard, async (req, res, next) => {
   try {
     if (req.partner!.role === 'picker') return next(Errors.forbidden());
     const reqEntry = await CodLedgerEntry.findOneAndUpdate(

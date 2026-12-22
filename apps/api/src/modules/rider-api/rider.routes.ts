@@ -7,7 +7,11 @@ import { z } from 'zod';
 import { emailSchema, ifscSchema, mandatoryReasonSchema, phoneSchema } from '@firststore/shared';
 import { env } from '../../config/env';
 import { requireRiderAuth } from '../../middleware/auth';
+import { idempotencyGuard } from '../../middleware/idempotency';
 import { validate } from '../../middleware/validate';
+import { encryptSensitive } from '../../utils/crypto';
+import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
+import { withTransaction } from '../../utils/dbTx';
 import { Order } from '../../models/Order';
 import { Rider } from '../../models/Rider';
 import { Store } from '../../models/Store';
@@ -195,17 +199,13 @@ router.post(
       rider.otpHash = undefined;
       await rider.save();
 
-      const token = jwt.sign(
-        {
-          id: rider.id,
-          phone: rider.phone,
-          name: rider.name,
-          riderCode: rider.riderCode,
-          type: 'rider',
-        },
-        env.JWT_ACCESS_SECRET,
-        { expiresIn: '7d' }
-      );
+      const { accessToken: token, refreshToken } = await issueTokenPair(rider.id, 'rider', {
+        id: rider.id,
+        phone: rider.phone,
+        name: rider.name,
+        riderCode: rider.riderCode,
+        type: 'rider',
+      });
 
       await recordAudit({
         actorId: rider.id,
@@ -219,6 +219,7 @@ router.post(
 
       res.json({
         accessToken: token,
+        refreshToken,
         rider: {
           id: rider.id,
           riderCode: rider.riderCode,
@@ -238,8 +239,35 @@ router.post(
   }
 );
 
+router.post(
+  '/auth/refresh',
+  authLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'rider', async (id) => {
+        const rider = await Rider.findById(id).lean();
+        if (!rider || ['blocked', 'left'].includes(rider.status)) return null;
+        return {
+          id: rider._id.toString(),
+          phone: rider.phone,
+          name: rider.name,
+          riderCode: rider.riderCode,
+          type: 'rider',
+        };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 router.post('/auth/logout', requireRiderAuth, async (req, res, next) => {
   try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
     const rider = await Rider.findById(req.rider!.id);
     if (rider && !rider.onDeliveryOrderId) {
       rider.isOnline = false;
@@ -298,7 +326,7 @@ router.post(
       rider.city = req.body.city;
       rider.vehicleType = req.body.vehicleType;
       if (req.body.vehicleNumber) rider.vehicleNumber = req.body.vehicleNumber.toUpperCase();
-      if (req.body.bankAccount) rider.bankAccount = req.body.bankAccount;
+      if (req.body.bankAccount) rider.bankAccount = encryptSensitive(req.body.bankAccount);
       if (req.body.bankIfsc) rider.bankIfsc = req.body.bankIfsc;
       if (req.body.upiId) rider.upiId = req.body.upiId;
 
@@ -309,7 +337,7 @@ router.post(
         if (!cur || cur.status === 'rejected' || cur.status === 'pending') {
           existingMap.set(incoming.type, {
             type: incoming.type,
-            url: incoming.url,
+            url: encryptSensitive(incoming.url),
             status: 'pending',
             rejectReason: undefined,
             expiryDate: incoming.expiryDate ? new Date(incoming.expiryDate) : undefined,
@@ -970,34 +998,48 @@ router.post(
         actorId: rider.id,
         at: new Date(),
       });
-      await order.save();
 
-      if (order.paymentMode === 'cod') {
-        rider.cashHeld = (rider.cashHeld || 0) + order.bill.grandTotal;
-        await CodLedgerEntry.create({
-          riderId: rider._id,
-          type: 'collected',
-          orderId: order._id,
-          amount: order.bill.grandTotal,
-          balanceAfter: rider.cashHeld,
-          note: `COD collected for ${order.orderNumber}`,
-        });
-      }
+      await withTransaction(async (session) => {
+        const opts = session ? { session } : {};
+        await order.save(opts);
 
-      await RiderEarning.create({
-        riderId: rider._id,
-        orderId: order._id,
-        deliveryFee,
-        tip,
-        incentive: 0,
-        total: deliveryFee + tip,
-        status: 'pending',
+        if (order.paymentMode === 'cod') {
+          rider.cashHeld = (rider.cashHeld || 0) + order.bill.grandTotal;
+          await CodLedgerEntry.create(
+            [
+              {
+                riderId: rider._id,
+                type: 'collected',
+                orderId: order._id,
+                amount: order.bill.grandTotal,
+                balanceAfter: rider.cashHeld,
+                note: `COD collected for ${order.orderNumber}`,
+              },
+            ],
+            opts
+          );
+        }
+
+        await RiderEarning.create(
+          [
+            {
+              riderId: rider._id,
+              orderId: order._id,
+              deliveryFee,
+              tip,
+              incentive: 0,
+              total: deliveryFee + tip,
+              status: 'pending',
+            },
+          ],
+          opts
+        );
+
+        rider.deliveriesCount = (rider.deliveriesCount || 0) + 1;
+        rider.onDeliveryOrderId = undefined;
+        rider.availability = rider.isOnline ? 'online' : 'offline';
+        await rider.save(opts);
       });
-
-      rider.deliveriesCount = (rider.deliveriesCount || 0) + 1;
-      rider.onDeliveryOrderId = undefined;
-      rider.availability = rider.isOnline ? 'online' : 'offline';
-      await rider.save();
 
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'delivered' });
       getIO()?.to(`order:${order.id}`).emit('order:updated', { orderId: order.id, status: 'delivered' });
@@ -1141,6 +1183,7 @@ router.get('/cod-ledger', requireRiderAuth, async (req, res, next) => {
 router.post(
   '/cod-deposit',
   requireRiderAuth,
+  idempotencyGuard,
   validate({
     body: z.object({
       amount: z.number().positive(),

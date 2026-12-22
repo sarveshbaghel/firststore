@@ -9,9 +9,11 @@ import { getIO } from '../../realtime/socket';
 import { getRiderConfig } from '../../services/riderDispatch';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
+import { idempotencyGuard } from '../../middleware/idempotency';
 import { Errors } from '../../utils/errors';
 import { escapeRegex } from '../../utils/sanitize';
 import { recordAudit } from '../../utils/audit';
+import { decryptSensitive } from '../../utils/crypto';
 
 const router = Router();
 
@@ -208,10 +210,35 @@ router.get('/cod-deposits', requireAuth, requireModule('riders'), async (_req, r
   }
 });
 
+router.get('/:id/documents/:docType', requireAuth, requireModule('riders'), async (req, res, next) => {
+  try {
+    const rider = await Rider.findById(req.params.id).lean();
+    if (!rider) return next(Errors.notFound('Rider'));
+    const doc = rider.documents.find((d) => d.type === req.params.docType);
+    if (!doc || !doc.url) return next(Errors.notFound('Document'));
+
+    await recordAudit({
+      actorId: req.user!.id,
+      actorName: req.user!.name,
+      actorRole: req.user!.role,
+      event: 'identity_doc_accessed',
+      objectType: 'Rider',
+      objectId: rider._id.toString(),
+      after: { docType: doc.type },
+      req,
+    });
+
+    res.json({ type: doc.type, status: doc.status, url: decryptSensitive(doc.url) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch(
   '/cod-deposits/:entryId',
   requireAuth,
   requireModule('riders', true),
+  idempotencyGuard,
   validate({ body: z.object({ action: z.enum(['confirm', 'reject']), note: z.string().optional() }) }),
   async (req, res, next) => {
     try {

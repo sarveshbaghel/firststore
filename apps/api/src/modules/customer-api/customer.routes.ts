@@ -19,6 +19,8 @@ import { validate } from '../../middleware/validate';
 import { requireCustomerAuth } from '../../middleware/auth';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
+import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
+import { withTransaction } from '../../utils/dbTx';
 
 const router = Router();
 const customerAuthLimiter = rateLimit({
@@ -73,6 +75,35 @@ router.post(
   }
 );
 
+router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 /**
  * POST /v1/customer/auth/verify-otp
  */
@@ -125,14 +156,16 @@ router.post(
       customer.otpLockUntil = undefined;
       await customer.save();
 
-      const accessToken = jwt.sign(
-        { id: customer.id, phone: customer.phone, name: customer.name, type: 'customer' },
-        env.JWT_ACCESS_SECRET,
-        { expiresIn: '30d' }
-      );
+      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
+        id: customer.id,
+        phone: customer.phone,
+        name: customer.name,
+        type: 'customer',
+      });
 
       res.json({
         accessToken,
+        refreshToken,
         isNewUser: customer.name === 'FirstStore Guest',
         customer: {
           id: customer.id,
@@ -151,6 +184,35 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/profile', requireCustomerAuth, async (req, res, next) => {
   try {
@@ -190,6 +252,35 @@ router.patch(
 );
 
 router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
   '/addresses',
   requireCustomerAuth,
   validate({
@@ -224,6 +315,35 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.delete('/addresses/:addrId', requireCustomerAuth, async (req, res, next) => {
   try {
@@ -578,6 +698,7 @@ router.post('/cart/validate', async (req, res, next) => {
 router.post(
   '/payments/razorpay-order',
   requireCustomerAuth,
+  idempotencyGuard,
   validate({ body: z.object({ amount: z.number().positive() }) }),
   async (req, res, next) => {
     try {
@@ -605,6 +726,35 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 /**
  * POST /v1/customer/orders
@@ -821,6 +971,35 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/auth/refresh',
+  customerAuthLimiter,
+  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
+  async (req, res, next) => {
+    try {
+      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
+        const cust = await Customer.findById(id).lean();
+        if (!cust || cust.isBlocked) return null;
+        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
+      });
+      res.json(tokens);
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post('/auth/logout', async (req, res, next) => {
+  try {
+    if (typeof req.body?.refreshToken === 'string') {
+      await revokeRefreshToken(req.body.refreshToken);
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/orders', requireCustomerAuth, async (req, res, next) => {
   try {

@@ -22,6 +22,7 @@ interface FranchiseItem {
 
 export default function FranchisesPage() {
   const [items, setItems] = useState<FranchiseItem[]>([]);
+  const [partnerApps, setPartnerApps] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -46,8 +47,12 @@ export default function FranchisesPage() {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       if (statusFilter) params.set('status', statusFilter);
-      const res = await apiFetch<{ items: FranchiseItem[] }>(`/franchises?${params.toString()}`);
+      const [res, appsRes] = await Promise.all([
+        apiFetch<{ items: FranchiseItem[] }>(`/franchises?${params.toString()}`),
+        apiFetch<{ items: any[] }>('/franchises/partner-applications').catch(() => ({ items: [] })),
+      ]);
       setItems(res.items);
+      setPartnerApps(appsRes.items || []);
     } finally {
       setLoading(false);
     }
@@ -87,6 +92,20 @@ export default function FranchisesPage() {
     }
   }
 
+  async function handlePartnerAppDecision(id: string, action: 'approve' | 'reject') {
+    let reason: string | undefined;
+    if (action === 'reject') {
+      const r = window.prompt('Enter rejection reason:');
+      if (!r || r.trim().length < 3) return;
+      reason = r.trim();
+    }
+    await apiFetch(`/franchises/partner-applications/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, reason }),
+    });
+    loadFranchises();
+  }
+
   return (
     <AdminShell
       title="Franchises & Stores"
@@ -100,6 +119,43 @@ export default function FranchisesPage() {
         </button>
       }
     >
+      {partnerApps.filter((a) => a.status === 'pending').length > 0 && (
+        <div className="mb-4 bg-white rounded-xl border border-amber-300 p-4 space-y-3">
+          <h2 className="text-sm font-bold text-brand-900">
+            Pending Partner Signup Applications ({partnerApps.filter((a) => a.status === 'pending').length})
+          </h2>
+          <div className="divide-y divide-brand-100">
+            {partnerApps
+              .filter((a) => a.status === 'pending')
+              .map((app) => (
+                <div key={app._id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <div>
+                    <p className="font-semibold">
+                      {app.name} — {app.applicationDetails?.businessName || 'New Store'}
+                    </p>
+                    <p className="text-xs text-brand-500">
+                      {app.phone} · {app.applicationDetails?.city} · {app.applicationDetails?.address}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handlePartnerAppDecision(app._id, 'approve')}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => handlePartnerAppDecision(app._id, 'reject')}
+                      className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 text-xs font-semibold"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
       <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
         <div className="p-4 border-b border-brand-200 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
           <div className="relative flex-1 min-w-0">

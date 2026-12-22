@@ -1,22 +1,22 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bike, Phone, ShieldCheck } from 'lucide-react';
-import { riderFetch } from '../../lib/api';
-import { useRider } from '../../lib/rider-context';
-import { sendFirebasePhoneOtp } from '../../lib/firebase';
 import type { ConfirmationResult } from 'firebase/auth';
+import { ApiError, riderFetch } from '../../lib/api';
+import { useRider } from '../../lib/rider-context';
+import { mapFirebaseAuthError, sendFirebasePhoneOtp } from '../../lib/firebase';
 
 export default function RiderLoginPage() {
   const router = useRouter();
   const { loginWithToken, unlockAudio } = useRider();
 
-  const [phone, setPhone] = useState('9700000001');
+  const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [resendIn, setResendIn] = useState(0);
-  const [devOtpHint, setDevOtpHint] = useState('');
   const [fbConfirm, setFbConfirm] = useState<ConfirmationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -30,29 +30,19 @@ export default function RiderLoginPage() {
   const handleSendOtp = async (e?: React.FormEvent) => {
     e?.preventDefault();
     unlockAudio();
+    if (!/^[6-9]\d{9}$/.test(phone.trim())) {
+      setError('Enter a valid 10-digit Indian mobile number.');
+      return;
+    }
     setError('');
     setBusy(true);
     try {
-      try {
-        const confirmation = await sendFirebasePhoneOtp(phone.trim(), 'rider-recaptcha');
-        setFbConfirm(confirmation);
-        setOtpSent(true);
-        setResendIn(30);
-        setDevOtpHint('Sent via Firebase SMS');
-        return;
-      } catch {
-        // Fallback to backend OTP if Firebase Phone Auth is not enabled for this domain/number
-      }
-      const res = await riderFetch<{ sent: boolean; devOtp?: string }>('/v1/rider/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ phone: phone.trim() }),
-      });
-      setFbConfirm(null);
+      const confirmation = await sendFirebasePhoneOtp(phone.trim(), 'rider-recaptcha');
+      setFbConfirm(confirmation);
       setOtpSent(true);
       setResendIn(30);
-      if (res.devOtp) setDevOtpHint(res.devOtp);
-    } catch (err: any) {
-      setError(err?.message || 'Unable to send OTP');
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -60,40 +50,32 @@ export default function RiderLoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!fbConfirm) {
+      setError('Please request an OTP first.');
+      return;
+    }
     unlockAudio();
     setError('');
     setBusy(true);
     try {
-      if (fbConfirm) {
-        const cred = await fbConfirm.confirm(otp.trim());
-        const idToken = await cred.user.getIdToken();
-        const res = await riderFetch<{ accessToken: string; rider: { status: string } }>(
-          '/v1/rider/auth/firebase',
-          { method: 'POST', body: JSON.stringify({ idToken }) }
-        );
-        await loginWithToken(res.accessToken);
-        if (res.rider.status === 'pending_kyc' || res.rider.status === 'rejected') {
-          router.replace('/onboarding');
-        } else {
-          router.replace('/');
-        }
-        return;
-      }
-      const res = await riderFetch<{ accessToken: string; rider: { status: string } }>(
-        '/v1/rider/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ phone: phone.trim(), otp: otp.trim() }),
-        }
+      const cred = await fbConfirm.confirm(otp.trim());
+      const idToken = await cred.user.getIdToken();
+      const res = await riderFetch<{ accessToken: string; rider: { status: string; statusReason?: string } }>(
+        '/v1/rider/auth/firebase',
+        { method: 'POST', body: JSON.stringify({ idToken }) }
       );
       await loginWithToken(res.accessToken);
-      if (res.rider.status === 'pending_kyc' || res.rider.status === 'rejected') {
+      if (res.rider.status === 'pending_kyc') {
         router.replace('/onboarding');
+      } else if (res.rider.status === 'under_review' || res.rider.status === 'rejected') {
+        router.replace(
+          `/status?state=${res.rider.status}&reason=${encodeURIComponent(res.rider.statusReason || '')}`
+        );
       } else {
         router.replace('/');
       }
-    } catch (err: any) {
-      setError(err?.message || 'Invalid OTP');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : mapFirebaseAuthError(err));
     } finally {
       setBusy(false);
     }
@@ -131,25 +113,34 @@ export default function RiderLoginPage() {
                 inputMode="numeric"
                 maxLength={10}
                 required
+                disabled={otpSent}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                 placeholder="10-digit mobile number"
-                className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-border bg-surface text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-border bg-surface text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:bg-background"
               />
             </div>
           </div>
 
           {otpSent && (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="rider-otp" className="block text-sm font-semibold text-text-primary">
-                  6-Digit OTP
-                </label>
+              <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
-                  disabled={resendIn > 0}
+                  onClick={() => {
+                    setOtpSent(false);
+                    setOtp('');
+                    setFbConfirm(null);
+                  }}
+                  className="font-bold text-primary underline"
+                >
+                  Change number
+                </button>
+                <button
+                  type="button"
+                  disabled={resendIn > 0 || busy}
                   onClick={() => handleSendOtp()}
-                  className="text-xs font-bold text-primary disabled:text-text-secondary"
+                  className="font-bold text-primary disabled:text-text-secondary"
                 >
                   {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend OTP'}
                 </button>
@@ -165,13 +156,10 @@ export default function RiderLoginPage() {
                   required
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                  placeholder="123456"
+                  placeholder="Enter 6-digit OTP"
                   className="w-full min-h-[48px] pl-10 pr-3 rounded-xl border border-border bg-surface text-base tracking-[0.3em] font-bold focus:outline-none focus:ring-2 focus:ring-primary"
                 />
               </div>
-              {devOtpHint && (
-                <p className="text-xs text-primary font-semibold">Dev OTP: {devOtpHint}</p>
-              )}
             </div>
           )}
 
@@ -185,12 +173,13 @@ export default function RiderLoginPage() {
         </form>
 
         <div id="rider-recaptcha" />
-        {process.env.NODE_ENV !== 'production' && (
-          <div className="rounded-xl bg-background border border-border p-3 text-xs text-text-secondary space-y-1">
-            <p className="font-semibold text-text-primary">Seeded Dev Riders (OTP: 123456)</p>
-            <p>Online-ready: 9700000001–9700000006 • Blocked: 9700000009</p>
-          </div>
-        )}
+
+        <div className="text-center text-xs text-text-secondary pt-2 border-t border-border">
+          New delivery partner?{' '}
+          <Link href="/signup" className="font-bold text-primary underline">
+            Sign Up
+          </Link>
+        </div>
       </div>
     </div>
   );

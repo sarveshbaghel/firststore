@@ -45,7 +45,7 @@ export function PartnerShell({ children }: { children: React.ReactNode }) {
   const [rejectReason, setRejectReason] = useState<'out_of_stock' | 'too_busy' | 'closing'>('out_of_stock');
   const [alertBusy, setAlertBusy] = useState(false);
 
-  if (pathname === '/login') {
+  if (['/login', '/signup', '/status'].includes(pathname)) {
     return <>{children}</>;
   }
 

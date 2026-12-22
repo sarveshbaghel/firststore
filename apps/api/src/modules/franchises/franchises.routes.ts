@@ -12,6 +12,7 @@ import {
 } from '@firststore/shared';
 import { Franchise } from '../../models/Franchise';
 import { Store } from '../../models/Store';
+import { StaffUser } from '../../models/StaffUser';
 import { requireAuth, requireModule } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import { Errors } from '../../utils/errors';
@@ -92,6 +93,95 @@ router.get('/', requireAuth, requireModule('franchises'), async (req, res, next)
     next(err);
   }
 });
+
+router.get('/partner-applications', requireAuth, requireModule('franchises'), async (_req, res, next) => {
+  try {
+    const items = await StaffUser.find({ status: { $in: ['pending', 'rejected'] } })
+      .select('-pinHash -pendingOtp')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  '/partner-applications/:id',
+  requireAuth,
+  requireModule('franchises', true),
+  validate({
+    body: z.object({
+      action: z.enum(['approve', 'reject']),
+      reason: z.string().trim().min(3).max(300).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const appUser = await StaffUser.findById(req.params.id);
+      if (!appUser) return next(Errors.notFound('PartnerApplication'));
+
+      if (req.body.action === 'reject') {
+        appUser.status = 'rejected';
+        appUser.isActive = false;
+        appUser.statusReason = req.body.reason || 'Application did not meet requirements';
+        await appUser.save();
+        res.json({ application: appUser });
+        return;
+      }
+
+      // Approve: create/link Franchise & Store if not yet assigned
+      if (!appUser.franchiseId) {
+        const count = await Franchise.countDocuments();
+        const city = appUser.applicationDetails?.city || 'Jaipur';
+        const franchise = await Franchise.create({
+          franchiseCode: `FRN-${100001 + count}`,
+          ownerName: appUser.name,
+          phone: appUser.phone,
+          email: `partner.${appUser.phone}@firststore.in`,
+          businessName: appUser.applicationDetails?.businessName || `${appUser.name} Store`,
+          businessType: 'proprietorship',
+          city,
+          region: 'Rajasthan',
+          pan: `ABCDE${String(1000 + (count % 8999))}F`,
+          status: 'active',
+        });
+        const store = await Store.create({
+          franchiseId: franchise._id,
+          name: appUser.applicationDetails?.businessName || `${appUser.name} Store`,
+          code: `STR-${1000 + count}`,
+          address: appUser.applicationDetails?.address || `${city} Main Road`,
+          city,
+          region: 'Rajasthan',
+          location: { type: 'Point', coordinates: [75.8189, 26.8549] },
+          status: 'open',
+        });
+        appUser.franchiseId = franchise._id as any;
+        appUser.storeIds = [store._id as any];
+      }
+
+      appUser.status = 'approved';
+      appUser.isActive = true;
+      appUser.statusReason = undefined;
+      await appUser.save();
+
+      await recordAudit({
+        actorId: req.user!.id,
+        actorName: req.user!.name,
+        actorRole: req.user!.role,
+        event: 'partner_application_approved',
+        objectType: 'StaffUser',
+        objectId: appUser.id,
+        req,
+      });
+
+      res.json({ application: appUser });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 router.get('/:id', requireAuth, requireModule('franchises'), async (req, res, next) => {
   try {

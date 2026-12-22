@@ -1,14 +1,24 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type PartnerRole = 'owner' | 'store_manager' | 'picker';
+export type PartnerAccountStatus = 'pending' | 'approved' | 'rejected' | 'invited';
 
 export interface IStaffUser extends Document {
   name: string;
   phone: string;
+  firebaseUid?: string;
   role: PartnerRole;
-  franchiseId: mongoose.Types.ObjectId;
+  status: PartnerAccountStatus;
+  statusReason?: string;
+  franchiseId?: mongoose.Types.ObjectId;
   storeIds: mongoose.Types.ObjectId[];
-  pinHash: string;
+  applicationDetails?: {
+    businessName?: string;
+    city?: string;
+    address?: string;
+    consentGiven?: boolean;
+  };
+  pinHash?: string;
   isActive: boolean;
   onDuty: boolean;
   shiftStartedAt?: Date;
@@ -22,10 +32,24 @@ const staffUserSchema = new Schema<IStaffUser>(
   {
     name: { type: String, required: true, trim: true },
     phone: { type: String, required: true, unique: true, trim: true },
+    firebaseUid: { type: String, unique: true, sparse: true },
     role: { type: String, enum: ['owner', 'store_manager', 'picker'], required: true },
-    franchiseId: { type: Schema.Types.ObjectId, ref: 'Franchise', required: true, index: true },
-    storeIds: [{ type: Schema.Types.ObjectId, ref: 'Store', required: true }],
-    pinHash: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected', 'invited'],
+      default: 'approved',
+      index: true,
+    },
+    statusReason: { type: String },
+    franchiseId: { type: Schema.Types.ObjectId, ref: 'Franchise', index: true },
+    storeIds: [{ type: Schema.Types.ObjectId, ref: 'Store' }],
+    applicationDetails: {
+      businessName: { type: String },
+      city: { type: String },
+      address: { type: String },
+      consentGiven: { type: Boolean },
+    },
+    pinHash: { type: String },
     isActive: { type: Boolean, default: true },
     onDuty: { type: Boolean, default: false },
     shiftStartedAt: { type: Date },

@@ -10,6 +10,7 @@ import {
   PARTNER_TOKEN_KEY,
   partnerFetch,
 } from './api';
+import { signOutFirebase } from './firebase';
 
 export type PartnerRole = 'owner' | 'store_manager' | 'picker';
 export type StoreStatus = 'open' | 'closed' | 'busy';
@@ -178,7 +179,7 @@ export function PartnerProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMe]);
 
   useEffect(() => {
-    if (!loading && !staff && pathname !== '/login') {
+    if (!loading && !staff && !['/login', '/signup', '/status'].includes(pathname)) {
       router.replace('/login');
     }
   }, [loading, staff, pathname, router]);
@@ -321,6 +322,7 @@ export function PartnerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    signOutFirebase().catch(() => {});
     localStorage.removeItem(PARTNER_TOKEN_KEY);
     localStorage.removeItem(PARTNER_STORE_KEY);
     setStaff(null);

@@ -1,3 +1,5 @@
+import { cert, getApps, initializeApp, type App, type ServiceAccount } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { Errors } from './errors';
@@ -7,6 +9,24 @@ const CERT_URL =
 
 let cachedCerts: Record<string, string> = {};
 let certsExpireAt = 0;
+
+function getFirebaseAdminApp(): App | null {
+  const apps = getApps();
+  if (apps.length > 0) return apps[0]!;
+  const saJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (saJson) {
+    try {
+      const parsed = JSON.parse(saJson) as ServiceAccount;
+      return initializeApp({
+        credential: cert(parsed),
+        projectId: env.FIREBASE_PROJECT_ID,
+      });
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 async function getFirebasePublicCerts(): Promise<Record<string, string>> {
   if (Date.now() < certsExpireAt && Object.keys(cachedCerts).length > 0) {
@@ -41,6 +61,21 @@ export function normalizeIndianPhone(raw?: string): string | undefined {
 }
 
 export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFirebaseUser> {
+  const fbApp = getFirebaseAdminApp();
+  if (fbApp) {
+    try {
+      const decoded = await getAuth(fbApp).verifyIdToken(idToken, true);
+      return {
+        uid: decoded.uid,
+        phone: normalizeIndianPhone(decoded.phone_number),
+        email: decoded.email?.toLowerCase(),
+        name: typeof decoded.name === 'string' ? decoded.name : undefined,
+      };
+    } catch {
+      throw Errors.unauthorized('Expired or invalid Firebase ID token');
+    }
+  }
+
   const decodedComplete = jwt.decode(idToken, { complete: true }) as {
     header?: { kid?: string; alg?: string };
   } | null;

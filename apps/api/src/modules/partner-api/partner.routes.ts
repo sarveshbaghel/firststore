@@ -97,7 +97,7 @@ router.post(
         staff.pendingOtpExpiresAt = undefined;
         await staff.save();
       } else if (pin) {
-        const match = await bcrypt.compare(pin, staff.pinHash);
+        const match = staff.pinHash ? await bcrypt.compare(pin, staff.pinHash) : false;
         if (!match) return next(Errors.unauthorized('Incorrect 4-digit PIN'));
       } else {
         return next(Errors.badRequest('Provide OTP or 4-digit PIN'));
@@ -112,7 +112,7 @@ router.post(
         phone: staff.phone,
         name: staff.name,
         role: staff.role,
-        franchiseId: staff.franchiseId.toString(),
+        franchiseId: staff.franchiseId?.toString() || '',
         storeIds: staff.storeIds.map((s) => s.toString()),
         type: 'partner',
       });
@@ -150,7 +150,7 @@ router.post(
           phone: staff.phone,
           name: staff.name,
           role: staff.role,
-          franchiseId: staff.franchiseId.toString(),
+          franchiseId: staff.franchiseId?.toString() || '',
           storeIds: staff.storeIds.map((s) => s.toString()),
           type: 'partner',
         };
@@ -172,10 +172,39 @@ router.post(
       if (!fb.phone) {
         return next(Errors.badRequest('Firebase phone verification is required for Partner login'));
       }
-      const staff = await StaffUser.findOne({ phone: fb.phone, isActive: true });
+      const staff = await StaffUser.findOne({
+        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
+      });
       if (!staff) {
-        return next(Errors.notFound('No active store staff account found for this mobile number'));
+        return next(Errors.notFound('Partner account not found. Please sign up first.'));
       }
+      if (staff.status === 'pending') {
+        res.status(403).json({
+          code: 'ACCOUNT_PENDING',
+          message: 'Your partner application is pending admin approval.',
+          status: 'pending',
+        });
+        return;
+      }
+      if (staff.status === 'rejected') {
+        res.status(403).json({
+          code: 'ACCOUNT_REJECTED',
+          message: staff.statusReason || 'Your partner application was rejected.',
+          status: 'rejected',
+        });
+        return;
+      }
+      if (staff.status === 'invited') {
+        staff.status = 'approved';
+        staff.isActive = true;
+      }
+      if (!staff.isActive) {
+        return next(Errors.forbidden('Your store staff account is deactivated.'));
+      }
+      if (!staff.firebaseUid) {
+        staff.firebaseUid = fb.uid;
+      }
+      await staff.save();
 
       const stores = await Store.find({ _id: { $in: staff.storeIds } })
         .select('name code address city status busyExtraMins rating')
@@ -186,7 +215,7 @@ router.post(
         phone: staff.phone,
         name: staff.name,
         role: staff.role,
-        franchiseId: staff.franchiseId.toString(),
+        franchiseId: staff.franchiseId?.toString() || '',
         storeIds: staff.storeIds.map((s) => s.toString()),
         type: 'partner',
       });
@@ -203,6 +232,94 @@ router.post(
           franchiseId: staff.franchiseId,
           stores,
         },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/signup',
+  partnerAuthLimiter,
+  validate({
+    body: z.object({
+      idToken: z.string().min(20),
+      name: z.string().trim().min(2).max(80),
+      businessName: z.string().trim().min(2).max(120),
+      city: z.string().trim().min(2).max(60),
+      address: z.string().trim().min(5).max(300),
+      consentGiven: z.literal(true),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      if (!fb.phone) {
+        return next(Errors.badRequest('Verified Firebase phone number is required'));
+      }
+
+      const existing = await StaffUser.findOne({
+        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
+      });
+
+      if (existing) {
+        if (existing.status === 'invited') {
+          existing.status = 'approved';
+          existing.isActive = true;
+          existing.firebaseUid = fb.uid;
+          await existing.save();
+
+          const stores = await Store.find({ _id: { $in: existing.storeIds } })
+            .select('name code address city status busyExtraMins rating')
+            .lean();
+          const { accessToken, refreshToken } = await issueTokenPair(existing.id, 'partner', {
+            id: existing.id,
+            phone: existing.phone,
+            name: existing.name,
+            role: existing.role,
+            franchiseId: existing.franchiseId?.toString() || '',
+            storeIds: existing.storeIds.map((s) => s.toString()),
+            type: 'partner',
+          });
+          res.status(200).json({
+            activatedInvited: true,
+            accessToken,
+            refreshToken,
+            staff: {
+              id: existing.id,
+              name: existing.name,
+              phone: existing.phone,
+              role: existing.role,
+              onDuty: existing.onDuty,
+              franchiseId: existing.franchiseId,
+              stores,
+            },
+          });
+          return;
+        }
+        return next(Errors.conflict('A partner account or application already exists for this phone. Please log in.'));
+      }
+
+      const application = await StaffUser.create({
+        name: req.body.name,
+        phone: fb.phone,
+        firebaseUid: fb.uid,
+        role: 'owner',
+        status: 'pending',
+        isActive: false,
+        storeIds: [],
+        applicationDetails: {
+          businessName: req.body.businessName,
+          city: req.body.city,
+          address: req.body.address,
+          consentGiven: true,
+        },
+      });
+
+      res.status(201).json({
+        status: application.status,
+        message: 'Partner application submitted and pending admin approval.',
       });
     } catch (err) {
       next(err);

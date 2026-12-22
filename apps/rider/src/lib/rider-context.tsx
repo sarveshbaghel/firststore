@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { usePathname, useRouter } from 'next/navigation';
 import { io, Socket } from 'socket.io-client';
 import { getApiUrl, RIDER_PING_QUEUE_KEY, RIDER_TOKEN_KEY, riderFetch } from './api';
+import { signOutFirebase } from './firebase';
 
 export interface RiderProfile {
   id: string;
@@ -175,7 +176,7 @@ export function RiderProvider({ children }: { children: React.ReactNode }) {
   }, [refreshMe]);
 
   useEffect(() => {
-    if (!loading && !rider && pathname !== '/login') {
+    if (!loading && !rider && !['/login', '/signup', '/status'].includes(pathname)) {
       router.replace('/login');
     }
   }, [loading, rider, pathname, router]);
@@ -362,6 +363,7 @@ export function RiderProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    await signOutFirebase().catch(() => {});
     try {
       await riderFetch('/v1/rider/auth/logout', { method: 'POST' });
     } catch {

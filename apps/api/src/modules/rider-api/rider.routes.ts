@@ -276,16 +276,11 @@ router.post(
       if (!fb.phone) {
         return next(Errors.badRequest('Firebase phone verification is required for Rider login'));
       }
-      let rider = await Rider.findOne({ phone: fb.phone });
+      const rider = await Rider.findOne({
+        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
+      });
       if (!rider) {
-        const count = await Rider.countDocuments();
-        rider = await Rider.create({
-          riderCode: `RDR-${100001 + count}`,
-          name: fb.name || `Rider ${fb.phone.slice(-4)}`,
-          phone: fb.phone,
-          city: 'Jaipur',
-          status: 'pending_kyc',
-        });
+        return next(Errors.notFound('Rider account not found. Please sign up first.'));
       }
 
       if (['blocked', 'left'].includes(rider.status)) {
@@ -294,6 +289,11 @@ router.post(
             rider.blockReason || rider.statusReason || `Your rider account is ${rider.status}. Contact support.`
           )
         );
+      }
+
+      if (!rider.firebaseUid) {
+        rider.firebaseUid = fb.uid;
+        await rider.save();
       }
 
       const { accessToken: token, refreshToken } = await issueTokenPair(rider.id, 'rider', {
@@ -318,6 +318,68 @@ router.post(
           isOnline: rider.isOnline,
           cashHeld: rider.cashHeld,
           rating: rider.rating,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  '/auth/signup',
+  authLimiter,
+  validate({
+    body: z.object({
+      idToken: z.string().min(20),
+      name: z.string().trim().min(2).max(80),
+      city: z.string().trim().min(2).max(60),
+      vehicleType: z.enum(['bike', 'scooter', 'bicycle', 'ev']),
+      consentGiven: z.literal(true),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const fb = await verifyFirebaseIdToken(req.body.idToken);
+      if (!fb.phone) {
+        return next(Errors.badRequest('Verified Firebase phone number is required'));
+      }
+      const existing = await Rider.findOne({
+        $or: [{ firebaseUid: fb.uid }, { phone: fb.phone }],
+      });
+      if (existing) {
+        return next(Errors.conflict('A rider account already exists for this phone. Please log in.'));
+      }
+
+      const count = await Rider.countDocuments();
+      const rider = await Rider.create({
+        riderCode: `RDR-${100001 + count}`,
+        name: req.body.name,
+        phone: fb.phone,
+        firebaseUid: fb.uid,
+        city: req.body.city,
+        vehicleType: req.body.vehicleType,
+        status: 'pending_kyc',
+      });
+
+      const { accessToken: token, refreshToken } = await issueTokenPair(rider.id, 'rider', {
+        id: rider.id,
+        phone: rider.phone,
+        name: rider.name,
+        riderCode: rider.riderCode,
+        type: 'rider',
+      });
+
+      res.status(201).json({
+        accessToken: token,
+        refreshToken,
+        rider: {
+          id: rider.id,
+          riderCode: rider.riderCode,
+          name: rider.name,
+          phone: rider.phone,
+          city: rider.city,
+          status: rider.status,
         },
       });
     } catch (err) {

@@ -124,7 +124,7 @@ export function RiderShell({ children }: { children: React.ReactNode }) {
   const [sosSentMsg, setSosSentMsg] = useState('');
   const sosTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  if (pathname === '/login') {
+  if (['/login', '/signup', '/status'].includes(pathname)) {
     return <>{children}</>;
   }
 

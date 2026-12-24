@@ -77,6 +77,7 @@ export default function CustomerHomePage() {
   const [trending, setTrending] = useState<CustomerProduct[]>([]);
   const [deals, setDeals] = useState<CustomerProduct[]>([]);
   const [essentials, setEssentials] = useState<CustomerProduct[]>([]);
+  const [allProducts, setAllProducts] = useState<CustomerProduct[]>([]);
   const [bannerIdx, setBannerIdx] = useState(0);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -96,6 +97,7 @@ export default function CustomerHomePage() {
         setTrending(d.rails?.trending || []);
         setDeals(d.rails?.deals || []);
         setEssentials(d.rails?.essentials || []);
+        setAllProducts(d.rails?.allProducts || []);
       })
       .catch(() => {
         setApiError(
@@ -259,33 +261,25 @@ export default function CustomerHomePage() {
                 </Link>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3">
-                {categories.map((cat, idx) => {
-                  const visual = CATEGORY_VISUALS[cat.slug] || {
-                    bg: FALLBACK_PASTELS[idx % FALLBACK_PASTELS.length],
-                  };
-                  return (
-                    <Link
-                      key={cat._id}
-                      href={`/categories?id=${cat._id}`}
-                      className="flex flex-col items-center text-center group"
-                    >
-                      <div
-                        style={{ backgroundColor: visual.bg }}
-                        className="w-full aspect-square rounded-2xl border border-[#E5E7EB] p-2 flex items-center justify-center group-hover:-translate-y-0.5 group-hover:shadow-sm transition-all overflow-hidden"
-                      >
-                        <img
-                          src={`/images/products/${cat.slug}.jpg`}
-                          alt={cat.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover rounded-xl"
-                        />
-                      </div>
-                      <span className="text-xs font-semibold text-text-primary mt-1.5 line-clamp-2 leading-snug group-hover:text-primary">
-                        {lang === 'hi' && cat.nameHi ? cat.nameHi : cat.name}
-                      </span>
-                    </Link>
-                  );
-                })}
+                {categories.map((cat) => (
+                  <Link
+                    key={cat._id}
+                    href={`/categories?id=${cat._id}`}
+                    className="flex flex-col items-center text-center group"
+                  >
+                    <div className="w-full aspect-square rounded-2xl bg-white border border-[#D1D5DB] p-1.5 flex items-center justify-center shadow-sm group-hover:-translate-y-0.5 group-hover:border-primary group-hover:shadow-md transition-all overflow-hidden">
+                      <img
+                        src={`/images/products/${cat.slug}.jpg`}
+                        alt={cat.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover rounded-xl opacity-100"
+                      />
+                    </div>
+                    <span className="text-xs font-bold text-[#111827] mt-1.5 line-clamp-2 leading-snug group-hover:text-primary">
+                      {lang === 'hi' && cat.nameHi ? cat.nameHi : cat.name}
+                    </span>
+                  </Link>
+                ))}
               </div>
             </section>
           )}
@@ -298,15 +292,30 @@ export default function CustomerHomePage() {
           {essentials.length >= 1 && (
             <ProductGridSection title={t.dailyEssentials} items={essentials} />
           )}
+          {allProducts.length >= 1 && (
+            <ProductGridSection
+              id="all-products"
+              title="All Store Products"
+              items={allProducts}
+            />
+          )}
         </div>
       )}
     </CustomerShell>
   );
 }
 
-function ProductGridSection({ title, items }: { title: string; items: CustomerProduct[] }) {
+function ProductGridSection({
+  id,
+  title,
+  items,
+}: {
+  id?: string;
+  title: string;
+  items: CustomerProduct[];
+}) {
   return (
-    <section>
+    <section id={id} className="scroll-mt-24">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg sm:text-xl font-extrabold text-text-primary">{title}</h2>
         <Link

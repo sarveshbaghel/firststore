@@ -8,7 +8,8 @@ import { StaffUser } from '../../models/StaffUser';
 import { Store } from '../../models/Store';
 import { Order } from '../../models/Order';
 import { InventoryItem } from '../../models/InventoryItem';
-import { Product } from '../../models/Catalogue';
+import { Category, Product } from '../../models/Catalogue';
+import { storageProvider } from '../../services/storageProvider';
 import { AuditLog } from '../../models/AuditLog';
 import { Settlement } from '../../models/Settlement';
 import { Refund } from '../../models/Refund';
@@ -1197,6 +1198,114 @@ router.post(
         createdBy: req.partner!.name,
       });
       res.status(201).json({ dispute });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * GET /v1/partner/categories
+ */
+router.get('/categories', requirePartnerAuth, async (_req, res, next) => {
+  try {
+    const items = await Category.find({ isActive: true, level: 1 })
+      .sort({ sortOrder: 1, name: 1 })
+      .select('_id name slug')
+      .lean();
+    res.json({ items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /v1/partner/stores/:storeId/products
+ * Allows store owners/managers to list a new product with an image directly into their store inventory.
+ */
+router.post(
+  '/stores/:storeId/products',
+  requirePartnerAuth,
+  validate({
+    body: z
+      .object({
+        name: z.string().trim().min(2).max(120),
+        brand: z.string().trim().min(1).max(80).default('Local'),
+        categoryId: z.string().min(1),
+        packSize: z.string().trim().min(1).max(40),
+        unit: z.string().trim().min(1).max(20).default('pcs'),
+        mrp: z.number().positive(),
+        sellingPrice: z.number().positive(),
+        gstPercent: z.number().int().min(0).max(28).default(5),
+        stock: z.number().int().min(0).default(20),
+        imageDataUrl: z.string().optional(),
+        imageUrl: z.string().trim().optional(),
+      })
+      .refine((d) => d.sellingPrice <= d.mrp, {
+        message: 'Selling price cannot exceed MRP',
+        path: ['sellingPrice'],
+      }),
+  }),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId);
+      if (!req.partner!.storeIds.includes(storeId)) return next(Errors.forbidden());
+      if (req.partner!.role === 'picker') {
+        return next(Errors.forbidden('Pickers cannot list new products'));
+      }
+
+      const cat = await Category.findById(req.body.categoryId).lean();
+      if (!cat) return next(Errors.notFound('Category not found'));
+
+      let finalImage = `/images/products/${cat.slug}.jpg`;
+      if (req.body.imageDataUrl && req.body.imageDataUrl.startsWith('data:image/')) {
+        const stored = await storageProvider.putDataUrl(req.body.imageDataUrl, 'product');
+        // 5-year signed path for product imagery
+        finalImage = storageProvider.getSignedPath(stored.key, 60 * 60 * 24 * 365 * 5);
+      } else if (req.body.imageUrl) {
+        finalImage = req.body.imageUrl;
+      }
+
+      const sku = `PRT-${Date.now().toString(36).toUpperCase()}-${Math.random()
+        .toString(36)
+        .slice(2, 5)
+        .toUpperCase()}`;
+
+      const product = await Product.create({
+        sku,
+        name: req.body.name,
+        brand: req.body.brand,
+        categoryId: cat._id,
+        packSize: req.body.packSize,
+        unit: req.body.unit,
+        mrp: req.body.mrp,
+        sellingPrice: req.body.sellingPrice,
+        gstPercent: req.body.gstPercent,
+        images: [finalImage],
+        status: 'active',
+      });
+
+      const inventory = await InventoryItem.create({
+        storeId,
+        productId: product._id,
+        onHand: req.body.stock,
+        reserved: 0,
+        reorderLevel: 5,
+        isAvailable: req.body.stock > 0,
+        lastCountedAt: new Date(),
+      });
+
+      await recordAudit({
+        actorId: req.partner!.id,
+        actorName: req.partner!.name,
+        actorRole: `partner_${req.partner!.role}`,
+        event: 'partner_create_product',
+        objectType: 'Product',
+        objectId: product._id.toString(),
+        after: { sku, name: product.name, storeId, stock: req.body.stock },
+      });
+
+      res.status(201).json({ product, inventory });
     } catch (err) {
       next(err);
     }

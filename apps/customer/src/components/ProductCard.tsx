@@ -42,6 +42,13 @@ export function ProductCard({ product }: { product: CustomerProduct }) {
     showToast("We'll notify you when back in stock");
   }
 
+  const rawImg = product.images?.[0];
+  const imgSrc = rawImg
+    ? rawImg.startsWith('/v1/')
+      ? `${API_BASE.replace(/\/v1$/, '')}${rawImg}`
+      : rawImg
+    : undefined;
+
   return (
     <div
       className={`bg-white border border-[#E5E7EB] rounded-xl p-3 flex flex-col justify-between relative hover:shadow-md transition-shadow ${
@@ -56,9 +63,9 @@ export function ProductCard({ product }: { product: CustomerProduct }) {
 
       <Link href={`/product/${product._id}`} className="block">
         <div className="aspect-square rounded-lg bg-white overflow-hidden mb-2 flex items-center justify-center p-1.5">
-          {product.images?.[0] && !imgError ? (
+          {imgSrc && !imgError ? (
             <img
-              src={product.images[0]}
+              src={imgSrc}
               alt={product.name}
               onError={() => setImgError(true)}
               className="w-full h-full object-contain"

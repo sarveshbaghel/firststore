@@ -677,6 +677,7 @@ router.get('/home', async (req, res, next) => {
     const deals = availableProducts.filter((p) => p.mrp > p.sellingPrice).slice(0, 12);
     const trending = availableProducts.slice(0, 12);
     const essentials = availableProducts.slice(12, 24);
+    const allProducts = availableProducts;
 
     res.json({
       store: {
@@ -696,6 +697,7 @@ router.get('/home', async (req, res, next) => {
         trending,
         deals,
         essentials,
+        allProducts,
       },
     });
   } catch (err) {

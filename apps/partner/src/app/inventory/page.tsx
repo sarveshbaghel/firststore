@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Boxes, Plus, Search, ToggleLeft, ToggleRight, Trash2, ClipboardCheck } from 'lucide-react';
+import { Boxes, ImagePlus, Plus, Search, ToggleLeft, ToggleRight, Trash2, ClipboardCheck, X } from 'lucide-react';
 import { partnerFetch } from '../../lib/api';
 import { usePartner } from '../../lib/partner-context';
 
 export default function PartnerInventoryPage() {
-  const { activeStoreId, mutateWithOfflineQueue } = usePartner();
+  const { activeStoreId, staff, mutateWithOfflineQueue } = usePartner();
 
   const [filter, setFilter] = useState<'all' | 'low' | 'zero'>('all');
   const [search, setSearch] = useState('');
@@ -22,6 +22,80 @@ export default function PartnerInventoryPage() {
   const [expiryDate, setExpiryDate] = useState('');
   const [reason, setReason] = useState('damaged');
   const [busy, setBusy] = useState(false);
+
+  // Add New Product modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [categories, setCategories] = useState<{ _id: string; name: string; slug: string }[]>([]);
+  const [newName, setNewName] = useState('');
+  const [newBrand, setNewBrand] = useState('');
+  const [newCatId, setNewCatId] = useState('');
+  const [newPackSize, setNewPackSize] = useState('500 g');
+  const [newMrp, setNewMrp] = useState('');
+  const [newSellingPrice, setNewSellingPrice] = useState('');
+  const [newStock, setNewStock] = useState('25');
+  const [newImageDataUrl, setNewImageDataUrl] = useState('');
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
+
+  useEffect(() => {
+    partnerFetch<{ items: { _id: string; name: string; slug: string }[] }>('/v1/partner/categories')
+      .then((res) => {
+        const list = res.items || [];
+        setCategories(list);
+        if (list.length > 0 && !newCatId) setNewCatId(list[0]._id);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setNewImageDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeStoreId) return;
+    setAddBusy(true);
+    setError('');
+    setMsg('');
+    try {
+      await partnerFetch(`/v1/partner/stores/${activeStoreId}/products`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newName.trim(),
+          brand: newBrand.trim() || 'Local',
+          categoryId: newCatId,
+          packSize: newPackSize.trim() || '1 pc',
+          mrp: Number(newMrp),
+          sellingPrice: Number(newSellingPrice || newMrp),
+          stock: Number(newStock || 0),
+          imageDataUrl: newImageDataUrl || undefined,
+          imageUrl: newImageUrl.trim() || undefined,
+        }),
+      });
+      setAddOpen(false);
+      setNewName('');
+      setNewBrand('');
+      setNewMrp('');
+      setNewSellingPrice('');
+      setNewStock('25');
+      setNewImageDataUrl('');
+      setNewImageUrl('');
+      setMsg('New item listed and added to store inventory.');
+      await loadInventory();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to add product');
+    } finally {
+      setAddBusy(false);
+    }
+  };
 
   const loadInventory = useCallback(async () => {
     if (!activeStoreId) return;
@@ -114,6 +188,15 @@ export default function PartnerInventoryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {staff?.role !== 'picker' && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#1F7A4D] hover:bg-[#165B39] text-white inline-flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="h-4 w-4" /> Add New Item
+            </button>
+          )}
           {(['all', 'low', 'zero'] as const).map((f) => (
             <button
               key={f}
@@ -438,6 +521,175 @@ export default function PartnerInventoryPage() {
                 className="flex-1 min-h-[44px] rounded-xl bg-primary text-white text-sm font-bold"
               >
                 {busy ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Add New Store Product Modal */}
+      {addOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleCreateProduct}
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white border border-border p-5 space-y-3.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-text-primary">Add New Store Item</h2>
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                aria-label="Close"
+                className="h-8 w-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-text-secondary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold uppercase text-text-secondary">
+                Product Image
+              </label>
+              <div className="flex items-center gap-3">
+                <label className="flex-1 min-h-[44px] rounded-xl border border-dashed border-[#1F7A4D]/50 bg-[#F4FAF6] px-3 py-2 text-xs font-semibold text-[#165B39] flex items-center gap-2 cursor-pointer hover:bg-[#E8F5EC]">
+                  <ImagePlus className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {newImageDataUrl ? 'Image selected (click to change)' : 'Upload product photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageFile}
+                    className="hidden"
+                  />
+                </label>
+                {newImageDataUrl && (
+                  <img
+                    src={newImageDataUrl}
+                    alt="Preview"
+                    className="h-12 w-12 rounded-xl object-cover border border-border shrink-0"
+                  />
+                )}
+              </div>
+              <input
+                type="url"
+                value={newImageUrl}
+                onChange={(e) => setNewImageUrl(e.target.value)}
+                placeholder="Or paste image URL (optional)"
+                className="w-full min-h-[40px] px-3 rounded-xl border border-border text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Item Name</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="Fresh Paneer"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Brand</label>
+                <input
+                  type="text"
+                  value={newBrand}
+                  onChange={(e) => setNewBrand(e.target.value)}
+                  placeholder="Amul / Local"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Category</label>
+                <select
+                  required
+                  value={newCatId}
+                  onChange={(e) => setNewCatId(e.target.value)}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Pack Size</label>
+                <input
+                  type="text"
+                  required
+                  value={newPackSize}
+                  onChange={(e) => setNewPackSize(e.target.value)}
+                  placeholder="200 g"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">MRP (₹)</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={newMrp}
+                  onChange={(e) => setNewMrp(e.target.value)}
+                  placeholder="90"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Price (₹)</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={newSellingPrice}
+                  onChange={(e) => setNewSellingPrice(e.target.value)}
+                  placeholder="85"
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold">Stock Qty</label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={newStock}
+                  onChange={(e) => setNewStock(e.target.value)}
+                  className="w-full min-h-[42px] px-3 rounded-xl border border-border text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-border text-sm font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={addBusy}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#1F7A4D] hover:bg-[#165B39] text-white text-sm font-bold disabled:opacity-60"
+              >
+                {addBusy ? 'Listing...' : 'List Item'}
               </button>
             </div>
           </form>

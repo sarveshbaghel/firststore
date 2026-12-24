@@ -65,7 +65,7 @@ export function CustomerShell({
   }
 
   return (
-    <div className="min-h-dvh bg-background text-text-primary flex flex-col overflow-x-hidden">
+    <div className="min-h-dvh bg-background text-text-primary flex flex-col overflow-x-clip">
       {!isOnline && (
         <div className="bg-text-primary text-white text-xs px-4 py-2 flex items-center justify-center gap-2 text-center">
           <WifiOff className="w-4 h-4 shrink-0" />

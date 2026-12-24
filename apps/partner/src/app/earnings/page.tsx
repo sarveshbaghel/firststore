@@ -35,7 +35,7 @@ export default function PartnerEarningsPage() {
       .then((res) => setData(res))
       .catch((err) => setError(err?.message || 'Failed to load earnings'))
       .finally(() => setLoading(false));
-  }, [activeStoreId, staff]);
+  }, [activeStoreId, staff?.role]);
 
   if (staff?.role === 'picker') {
     return (

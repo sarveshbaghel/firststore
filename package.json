@@ -15,6 +15,7 @@
     "dev:customer": "npm --workspace=@firststore/customer run dev",
     "dev:partner": "npm --workspace=@firststore/partner run dev",
     "dev:rider": "npm --workspace=@firststore/rider run dev",
+    "dev:landing": "npm --workspace=@firststore/landing run dev",
     "build": "npm --workspace=@firststore/shared run build && npm --workspace=@firststore/api run build && npm --workspace=@firststore/admin run build && npm --workspace=@firststore/customer run build && npm --workspace=@firststore/partner run build && npm --workspace=@firststore/rider run build",
     "build:shared": "npm --workspace=@firststore/shared run build",
     "build:api": "npm --workspace=@firststore/api run build",

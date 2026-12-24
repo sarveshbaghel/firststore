@@ -197,26 +197,31 @@ export default function PartnerOrdersPage() {
       {/* Today's Store Summary Cards */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'New Orders', value: summary?.newOrders ?? 0, accent: 'border-l-4 border-l-accent' },
-          { label: 'In Packing', value: summary?.inPacking ?? 0, accent: 'border-l-4 border-l-primary' },
-          { label: 'Ready Pickup', value: summary?.readyForPickup ?? 0, accent: 'border-l-4 border-l-blue-600' },
-          { label: 'Delivered', value: summary?.delivered ?? 0, accent: 'border-l-4 border-l-emerald-600' },
-          { label: 'Cancelled', value: summary?.cancelled ?? 0, accent: 'border-l-4 border-l-red-500' },
+          { label: 'New Orders', value: summary?.newOrders ?? 0, dot: 'bg-accent' },
+          { label: 'In Packing', value: summary?.inPacking ?? 0, dot: 'bg-[#1F7A4D]' },
+          { label: 'Ready Pickup', value: summary?.readyForPickup ?? 0, dot: 'bg-blue-600' },
+          { label: 'Delivered', value: summary?.delivered ?? 0, dot: 'bg-emerald-600' },
+          { label: 'Cancelled', value: summary?.cancelled ?? 0, dot: 'bg-red-500' },
           {
             label: staff?.role === 'picker' ? 'Low Stock SKUs' : "Today's Earnings",
             value:
               staff?.role === 'picker'
                 ? summary?.lowStockCount ?? 0
                 : `₹${Math.round(summary?.todayEarnings ?? 0)}`,
-            accent: 'border-l-4 border-l-primary-dark',
+            dot: 'bg-[#165B39]',
           },
         ].map((card) => (
           <div
             key={card.label}
-            className={`bg-surface rounded-xl border border-border p-3.5 shadow-sm ${card.accent}`}
+            className="bg-white rounded-2xl border border-[#E5EFE7] p-4 shadow-sm"
           >
-            <p className="text-xs font-medium text-text-secondary">{card.label}</p>
-            <p className="text-xl sm:text-2xl font-bold text-text-primary mt-1">{card.value}</p>
+            <div className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${card.dot}`} />
+              <p className="text-xs font-medium text-[#6B7280]">{card.label}</p>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold text-[#132A1C] mt-1.5">
+              {card.value}
+            </p>
           </div>
         ))}
       </section>
@@ -229,10 +234,10 @@ export default function PartnerOrdersPage() {
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold whitespace-nowrap transition ${
+              className={`min-h-[40px] px-4 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition ${
                 tab === t.id
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'bg-surface border border-border text-text-secondary hover:text-text-primary'
+                  ? 'bg-[#1F7A4D] text-white shadow-sm'
+                  : 'bg-white border border-[#E5EFE7] text-[#4B5563] hover:text-[#132A1C]'
               }`}
             >
               {t.label}

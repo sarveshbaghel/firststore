@@ -34,7 +34,7 @@ export default function PartnerStaffPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeStoreId, staff]);
+  }, [activeStoreId, staff?.role]);
 
   useEffect(() => {
     loadStaff();

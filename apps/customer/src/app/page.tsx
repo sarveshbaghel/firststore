@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MapPin, ArrowRight } from 'lucide-react';
+import { ArrowRight, MapPin } from 'lucide-react';
 import { API_BASE, useCustomer } from '@/lib/customer-context';
 import { CustomerShell } from '@/components/CustomerShell';
 import { CustomerProduct, ProductCard } from '@/components/ProductCard';
@@ -20,31 +20,22 @@ interface BannerItem {
   linkTarget: string;
 }
 
-const CATEGORY_VISUALS: Record<string, { bg: string; emoji: string }> = {
-  'dairy-bread-eggs': { bg: '#FEF3C7', emoji: '🥛' },
-  'fruits-vegetables': { bg: '#ECFDF5', emoji: '🥦' },
-  'atta-rice-dal': { bg: '#FFF7ED', emoji: '🌾' },
-  'oil-ghee-masala': { bg: '#FEF9C3', emoji: '🫙' },
-  'snacks-munchies': { bg: '#FCE7F3', emoji: '🥨' },
-  'beverages-tea-coffee': { bg: '#EFF6FF', emoji: '☕' },
-  'bakery-biscuits': { bg: '#F3E8FF', emoji: '🥐' },
-  'instant-frozen': { bg: '#ECFEFF', emoji: '🍜' },
-  'personal-care': { bg: '#F5F3FF', emoji: '🧴' },
-  'home-cleaning': { bg: '#F0FDF4', emoji: '🧹' },
-  'baby-care': { bg: '#FEF2F2', emoji: '🍼' },
-  'pet-care-misc': { bg: '#F1F5F9', emoji: '🐾' },
+const CATEGORY_VISUALS: Record<string, { bg: string }> = {
+  'dairy-bread-eggs': { bg: '#FEF3C7' },
+  'fruits-vegetables': { bg: '#ECFDF5' },
+  'atta-rice-dal': { bg: '#FFF7ED' },
+  'oil-ghee-masala': { bg: '#FEF9C3' },
+  'snacks-munchies': { bg: '#FCE7F3' },
+  'beverages-tea-coffee': { bg: '#EFF6FF' },
+  'bakery-biscuits': { bg: '#F3E8FF' },
+  'instant-frozen': { bg: '#ECFEFF' },
+  'personal-care': { bg: '#F5F3FF' },
+  'home-cleaning': { bg: '#F0FDF4' },
+  'baby-care': { bg: '#FEF2F2' },
+  'pet-care-misc': { bg: '#F1F5F9' },
 };
 
-const FALLBACK_PASTELS = [
-  '#ECFDF5',
-  '#FEF3C7',
-  '#EFF6FF',
-  '#FCE7F3',
-  '#F3E8FF',
-  '#FFF7ED',
-  '#ECFEFF',
-  '#F0FDF4',
-];
+const FALLBACK_PASTELS = ['#ECFDF5', '#FEF3C7', '#EFF6FF', '#FCE7F3', '#F3E8FF', '#FFF7ED'];
 
 const PROMO_CARDS = [
   {
@@ -141,55 +132,58 @@ export default function CustomerHomePage() {
           </button>
         </div>
       ) : loading ? (
-        <div className="space-y-6 sm:space-y-8">
-          <div className="h-[240px] sm:h-[320px] rounded-2xl sm:rounded-3xl bg-border/60 animate-pulse" />
-          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
+        <div className="space-y-6">
+          <div className="h-[220px] sm:h-[260px] rounded-2xl bg-border/60 animate-pulse" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div key={i} className="h-40 rounded-2xl bg-border/60 animate-pulse" />
+            ))}
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-10 gap-3">
             {Array.from({ length: 10 }).map((_, i) => (
-              <div key={i} className="h-28 sm:h-32 rounded-2xl bg-border/60 animate-pulse" />
+              <div key={i} className="h-28 rounded-2xl bg-border/60 animate-pulse" />
             ))}
           </div>
         </div>
       ) : (
-        <div className="space-y-8 sm:space-y-10">
-          {/* Responsive Hero Banner */}
+        <div className="space-y-7 sm:space-y-9">
+          {/* Blinkit-style Top Hero Banner in FirstStore Emerald Theme */}
           <section
             style={{
-              background: 'linear-gradient(135deg, #165B39 0%, #1F7A4D 60%, #2C9662 100%)',
+              background: 'linear-gradient(125deg, #165B39 0%, #1F7A4D 58%, #2E9A65 100%)',
             }}
-            className="rounded-2xl sm:rounded-3xl min-h-[260px] lg:min-h-[320px] px-5 sm:px-8 lg:px-12 py-6 sm:py-8 text-white shadow-md flex flex-col lg:flex-row items-center justify-between gap-6 lg:gap-8 relative overflow-hidden"
+            className="rounded-2xl sm:rounded-3xl min-h-[210px] sm:min-h-[240px] px-5 sm:px-9 py-6 text-white shadow-sm flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden"
           >
-            <div className="w-full lg:max-w-lg space-y-3 sm:space-y-4 z-10">
-              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-[11px] sm:text-xs font-bold uppercase tracking-wider">
-                FirstStore Special · {store?.etaMins ?? 12} Min Delivery
+            <div className="max-w-xl space-y-3 z-10">
+              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-[11px] font-bold uppercase tracking-wider">
+                FirstStore · {store?.etaMins ?? 12} Min Delivery
               </span>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-tight text-white">
-                {activeBanner?.title || 'Stock up on daily essentials'}
+              <h1 className="text-2xl sm:text-4xl font-extrabold leading-tight">
+                {activeBanner?.title || 'Groceries & essentials in minutes'}
               </h1>
-              <p className="text-sm sm:text-base text-emerald-50">
-                Get farm-fresh goodness &amp; a range of fruits, vegetables, dairy, eggs &amp; more.
+              <p className="text-xs sm:text-sm text-emerald-50">
+                Fresh fruits, vegetables, dairy, snacks &amp; daily essentials from your local store.
               </p>
-              <div className="pt-1 sm:pt-2 flex items-center gap-4">
+              <div className="pt-1 flex items-center gap-3">
                 <Link
                   href={
-                    activeBanner
-                      ? `/categories?slug=${activeBanner.linkTarget}`
-                      : '/categories'
+                    activeBanner ? `/categories?slug=${activeBanner.linkTarget}` : '/categories'
                   }
-                  className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 min-h-[44px] py-3 rounded-xl bg-white hover:bg-slate-100 text-text-primary font-extrabold text-sm shadow-md transition-colors"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-text-primary font-extrabold text-xs sm:text-sm shadow transition-colors"
                 >
                   <span>Shop Now</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
               {banners.length > 1 && (
-                <div className="flex gap-2 pt-2">
+                <div className="flex gap-1.5 pt-1">
                   {banners.map((_, idx) => (
                     <button
                       key={idx}
                       onClick={() => setBannerIdx(idx)}
                       aria-label={`Banner ${idx + 1}`}
-                      className={`h-2 rounded-full transition-all ${
-                        idx === bannerIdx ? 'w-7 bg-accent' : 'w-2 bg-white/40'
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === bannerIdx ? 'w-6 bg-accent' : 'w-2 bg-white/40'
                       }`}
                     />
                   ))}
@@ -197,36 +191,36 @@ export default function CustomerHomePage() {
               )}
             </div>
 
-            <div className="w-full lg:w-[420px] xl:w-[460px] aspect-[16/10] lg:h-[260px] rounded-2xl overflow-hidden shadow-lg shrink-0 bg-white/10">
+            <div className="w-full md:w-[340px] lg:w-[400px] h-[170px] sm:h-[200px] rounded-2xl overflow-hidden shadow-md shrink-0 bg-white/10">
               <img
-                src="/images/banners/hero-essentials.jpg"
-                alt="Fresh groceries and daily essentials"
+                src="/images/banners/hero-delivery-person.jpg"
+                alt="FirstStore delivery partner with fresh groceries"
                 className="w-full h-full object-cover"
               />
             </div>
           </section>
 
-          {/* 3 Promo Offer Banner Cards */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          {/* 3-Column Blinkit-style Promo Strip */}
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {PROMO_CARDS.map((card) => (
               <Link
                 key={card.title}
                 href={card.href}
                 style={{ background: card.bg }}
-                className={`rounded-2xl p-5 sm:p-6 flex items-center justify-between gap-4 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all overflow-hidden min-h-[160px] sm:min-h-[175px] ${card.textColor}`}
+                className={`rounded-2xl p-5 flex items-center justify-between gap-3 shadow-sm hover:shadow-md transition-shadow overflow-hidden min-h-[155px] ${card.textColor}`}
               >
-                <div className="space-y-2 z-10 max-w-[58%]">
-                  <h2 className="text-lg sm:text-xl font-extrabold leading-snug">{card.title}</h2>
+                <div className="space-y-1.5 max-w-[58%]">
+                  <h2 className="text-base sm:text-lg font-extrabold leading-snug">{card.title}</h2>
                   <p className="text-xs opacity-90">{card.subtitle}</p>
                   <div className="pt-2">
                     <span
-                      className={`inline-flex items-center min-h-[36px] px-4 py-2 rounded-lg text-xs font-bold shadow-sm ${card.btnClass}`}
+                      className={`inline-flex items-center px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm ${card.btnClass}`}
                     >
                       {card.cta}
                     </span>
                   </div>
                 </div>
-                <div className="w-28 h-24 sm:w-36 sm:h-32 rounded-xl overflow-hidden shrink-0 shadow-sm bg-white/30">
+                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden shrink-0 shadow-sm bg-white/30">
                   <img
                     src={card.image}
                     alt={card.title}
@@ -238,34 +232,36 @@ export default function CustomerHomePage() {
             ))}
           </section>
 
-          {/* Category Grid */}
           {apiError && (
-            <div className="p-4 sm:p-6 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <p className="text-sm font-medium text-rose-800">{apiError}</p>
               <button
                 onClick={loadHome}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold shrink-0"
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-primary text-white text-xs font-bold shrink-0"
               >
                 Retry
               </button>
             </div>
           )}
+
+          {/* Dense Blinkit-style Category Grid */}
           {categories.length > 0 && (
             <section>
-              <div className="flex items-center justify-between mb-4 sm:mb-5">
-                <h2 className="text-lg sm:text-xl font-bold text-text-primary">{t.shopByCategory}</h2>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg sm:text-xl font-extrabold text-text-primary">
+                  {t.shopByCategory}
+                </h2>
                 <Link
                   href="/categories"
-                  className="text-sm font-bold text-primary hover:text-primary-dark py-1"
+                  className="text-xs sm:text-sm font-bold text-primary hover:text-primary-dark"
                 >
                   {t.seeAll} →
                 </Link>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3 sm:gap-4">
+              <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 xl:grid-cols-10 gap-3">
                 {categories.map((cat, idx) => {
                   const visual = CATEGORY_VISUALS[cat.slug] || {
                     bg: FALLBACK_PASTELS[idx % FALLBACK_PASTELS.length],
-                    emoji: '🛍️',
                   };
                   return (
                     <Link
@@ -275,7 +271,7 @@ export default function CustomerHomePage() {
                     >
                       <div
                         style={{ backgroundColor: visual.bg }}
-                        className="w-full aspect-square rounded-2xl border border-border/70 p-2 flex items-center justify-center shadow-sm group-hover:-translate-y-1 group-hover:shadow-md transition-all overflow-hidden"
+                        className="w-full aspect-square rounded-2xl border border-[#E5E7EB] p-2 flex items-center justify-center group-hover:-translate-y-0.5 group-hover:shadow-sm transition-all overflow-hidden"
                       >
                         <img
                           src={`/images/products/${cat.slug}.jpg`}
@@ -284,7 +280,7 @@ export default function CustomerHomePage() {
                           className="w-full h-full object-cover rounded-xl"
                         />
                       </div>
-                      <span className="text-xs font-semibold text-text-primary mt-2 line-clamp-2 leading-snug group-hover:text-primary">
+                      <span className="text-xs font-semibold text-text-primary mt-1.5 line-clamp-2 leading-snug group-hover:text-primary">
                         {lang === 'hi' && cat.nameHi ? cat.nameHi : cat.name}
                       </span>
                     </Link>
@@ -294,12 +290,12 @@ export default function CustomerHomePage() {
             </section>
           )}
 
-          {/* Product Sections: 5 to 6 columns per row */}
-          {deals.length >= 3 && <ProductGridSection title={t.dealsForYou} items={deals} />}
-          {trending.length >= 3 && (
+          {/* Curated Product Aisles (6-column Blinkit-style rows) */}
+          {deals.length >= 1 && <ProductGridSection title={t.dealsForYou} items={deals} />}
+          {trending.length >= 1 && (
             <ProductGridSection title={t.trendingNearYou} items={trending} />
           )}
-          {essentials.length >= 3 && (
+          {essentials.length >= 1 && (
             <ProductGridSection title={t.dailyEssentials} items={essentials} />
           )}
         </div>
@@ -311,13 +307,16 @@ export default function CustomerHomePage() {
 function ProductGridSection({ title, items }: { title: string; items: CustomerProduct[] }) {
   return (
     <section>
-      <div className="flex items-center justify-between mb-4 sm:mb-5">
-        <h2 className="text-lg sm:text-xl font-bold text-text-primary">{title}</h2>
-        <Link href="/categories" className="text-sm font-bold text-primary hover:text-primary-dark py-1">
-          See all →
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg sm:text-xl font-extrabold text-text-primary">{title}</h2>
+        <Link
+          href="/categories"
+          className="text-xs sm:text-sm font-bold text-primary hover:text-primary-dark"
+        >
+          see all
         </Link>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         {items.map((p) => (
           <ProductCard key={p._id} product={p} />
         ))}

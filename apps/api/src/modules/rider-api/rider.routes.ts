@@ -1,3 +1,4 @@
+import { setRoleAuthCookies, clearRoleAuthCookies } from '../../utils/cookies';
 import crypto from 'crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -220,6 +221,7 @@ router.post(
         req,
       });
 
+      setRoleAuthCookies(res, 'rider', { accessToken: token, refreshToken });
       res.json({
         accessToken: token,
         refreshToken,
@@ -259,6 +261,7 @@ router.post(
           type: 'rider',
         };
       });
+      setRoleAuthCookies(res, 'rider', tokens);
       res.json(tokens);
     } catch (err) {
       next(err);
@@ -302,6 +305,7 @@ router.post(
         type: 'rider',
       });
 
+      setRoleAuthCookies(res, 'rider', { accessToken: token, refreshToken });
       res.json({
         accessToken: token,
         refreshToken,
@@ -369,6 +373,7 @@ router.post(
         type: 'rider',
       });
 
+      setRoleAuthCookies(res, 'rider', { accessToken: token, refreshToken });
       res.status(201).json({
         accessToken: token,
         refreshToken,
@@ -389,6 +394,7 @@ router.post(
 
 router.post('/auth/logout', requireRiderAuth, async (req, res, next) => {
   try {
+    clearRoleAuthCookies(res, 'rider');
     if (typeof req.body?.refreshToken === 'string') {
       await revokeRefreshToken(req.body.refreshToken);
     }

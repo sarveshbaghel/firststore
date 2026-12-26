@@ -1,3 +1,4 @@
+import { setRoleAuthCookies, clearRoleAuthCookies } from '../../utils/cookies';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
@@ -118,6 +119,7 @@ router.post(
         type: 'partner',
       });
 
+      setRoleAuthCookies(res, 'partner', { accessToken, refreshToken });
       res.json({
         accessToken,
         refreshToken,
@@ -156,6 +158,7 @@ router.post(
           type: 'partner',
         };
       });
+      setRoleAuthCookies(res, 'partner', tokens);
       res.json(tokens);
     } catch (err) {
       next(err);
@@ -219,6 +222,7 @@ router.post(
         type: 'partner',
       });
 
+      setRoleAuthCookies(res, 'partner', { accessToken, refreshToken });
       res.json({
         accessToken,
         refreshToken,
@@ -281,6 +285,7 @@ router.post(
             storeIds: existing.storeIds.map((s) => s.toString()),
             type: 'partner',
           });
+          setRoleAuthCookies(res, 'partner', { accessToken, refreshToken });
           res.status(200).json({
             activatedInvited: true,
             accessToken,
@@ -329,6 +334,7 @@ router.post(
 
 router.post('/auth/logout', async (req, res, next) => {
   try {
+    clearRoleAuthCookies(res, 'partner');
     if (typeof req.body?.refreshToken === 'string') {
       await revokeRefreshToken(req.body.refreshToken);
     }
@@ -587,8 +593,8 @@ router.patch(
       const order = await Order.findById(req.params.orderId);
       if (!order) return next(Errors.notFound('Order'));
       if (!req.partner!.storeIds.includes(order.storeId.toString())) return next(Errors.forbidden());
-      if (!['placed', 'accepted_by_store'].includes(order.status)) {
-        return next(Errors.conflict(`Cannot reject order in status '${order.status}'`));
+      if (!['placed', 'accepted_by_store', 'packing'].includes(order.status)) {
+        return next(Errors.conflict(`Cannot pick items for order in status '${order.status}'`));
       }
 
       const idx = Number(req.params.itemIndex);

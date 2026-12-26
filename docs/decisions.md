@@ -3,12 +3,9 @@
 This document records sensible defaults and clarifications made where the PRD leaves an item open or marked *Assumption*.
 
 ## 1. Technology Stack (Team Mandate)
-- **Frontend:** Next.js 15 (App Router, TypeScript, Tailwind CSS) across four separate apps:
-  - `apps/admin` (port 3000) — Head-Office Admin Panel
-  - `apps/customer` (port 3001) — Mobile-first Customer Web / PWA
-  - `apps/partner` (port 3002) — Partner Store Dashboard & Picker Web App
-  - `apps/rider` (port 3003) — Mobile-first Rider Web / PWA
-- **Backend:** Node.js + Express.js + Socket.IO (`apps/api`, port 5000), versioned REST API under `/v1`.
+- Next.js 15 in `apps/web` serves the landing page, shop, partner, rider and admin route groups.
+- The Node entry in `apps/api` serves Next.js, Express at `/v1` and Socket.IO on port 3000 by default.
+- Kotlin and Compose clients in `apps/android` share the versioned API.
 - **Database:** MongoDB (Mongoose ODM) with `2dsphere` geospatial indexes for store serviceability, nearest-store selection, and rider matching (adapting the PRD Section 15.1 PostgreSQL/PostGIS assumption to the mandated MongoDB stack).
 
 ## 2. Design System
@@ -28,3 +25,7 @@ This document records sensible defaults and clarifications made where the PRD le
 - **Fee & Pricing Rules (PRD 17.5):** Minimum order value `₹99`, delivery fee `₹25` below `₹199` (free at/above `₹199`), handling fee `₹5` flat.
 - **Store Go-Live Checklist (PRD 16.4):** Minimum 1,000 active SKUs in production; seeded pilot stores start active with 300+ catalogue SKUs for development/QA.
 - **2-Step Verification (PRD 11.3):** Mandatory 6-digit OTP step after email/password sign-in. In `development` mode, `devOtp` (`123456`) is returned by `/v1/auth/login` for local testing; in `production`, OTP is dispatched via SMS/authenticator.
+
+## Unified Node host
+
+Mode A keeps HTTP, WebSocket upgrades, dispatch timers and private files on a single long-lived host. Scale-out requires shared event delivery, coordinated scheduling and shared storage. The request dispatcher bypasses Express body parsers for Next pages and assets. Browser sessions have separate cookie names per role. Native clients use the same endpoints with Bearer credentials. Route middleware only checks cookie presence. Express verifies credentials and permissions.

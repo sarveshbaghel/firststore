@@ -1,3 +1,4 @@
+import { setRoleAuthCookies, clearRoleAuthCookies } from '../../utils/cookies';
 import { Router } from 'express';
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
@@ -93,6 +94,7 @@ router.post(
         if (!cust || cust.isBlocked) return null;
         return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
       });
+      setRoleAuthCookies(res, 'customer', tokens);
       res.json(tokens);
     } catch (err) {
       next(err);
@@ -135,6 +137,7 @@ router.post(
         type: 'customer',
       });
 
+      setRoleAuthCookies(res, 'customer', { accessToken, refreshToken });
       res.json({
         accessToken,
         refreshToken,
@@ -159,6 +162,7 @@ router.post(
 
 router.post('/auth/logout', async (req, res, next) => {
   try {
+    clearRoleAuthCookies(res, 'customer');
     if (typeof req.body?.refreshToken === 'string') {
       await revokeRefreshToken(req.body.refreshToken);
     }
@@ -227,6 +231,7 @@ router.post(
         type: 'customer',
       });
 
+      setRoleAuthCookies(res, 'customer', { accessToken, refreshToken });
       res.json({
         accessToken,
         refreshToken,
@@ -249,91 +254,7 @@ router.post(
   }
 );
 
-router.post(
-  '/auth/refresh',
-  customerAuthLimiter,
-  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
-  async (req, res, next) => {
-    try {
-      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
-        const cust = await Customer.findById(id).lean();
-        if (!cust || cust.isBlocked) return null;
-        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
-      });
-      res.json(tokens);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
-router.post(
-  '/auth/firebase',
-  customerAuthLimiter,
-  validate({ body: z.object({ idToken: z.string().min(20) }) }),
-  async (req, res, next) => {
-    try {
-      const fb = await verifyFirebaseIdToken(req.body.idToken);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
-
-      if (!customer) {
-        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
-        customer = await Customer.create({
-          name: fb.name || 'FirstStore Customer',
-          phone: fallbackPhone,
-          email: fb.email,
-          city: 'Jaipur',
-          referralCode: `FS${fallbackPhone.slice(-6)}`,
-        });
-      }
-
-      if (customer.isBlocked) {
-        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
-      }
-
-      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
-        id: customer.id,
-        phone: customer.phone,
-        name: customer.name,
-        type: 'customer',
-      });
-
-      res.json({
-        accessToken,
-        refreshToken,
-        isNewUser: customer.name === 'FirstStore Guest',
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          walletBalance: customer.walletBalance,
-          referralCode: customer.referralCode,
-          language: customer.language,
-          addresses: customer.addresses,
-          notificationPrefs: customer.notificationPrefs,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post('/auth/logout', async (req, res, next) => {
-  try {
-    if (typeof req.body?.refreshToken === 'string') {
-      await revokeRefreshToken(req.body.refreshToken);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
 
 router.get('/profile', requireCustomerAuth, async (req, res, next) => {
   try {
@@ -372,91 +293,7 @@ router.patch(
   }
 );
 
-router.post(
-  '/auth/refresh',
-  customerAuthLimiter,
-  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
-  async (req, res, next) => {
-    try {
-      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
-        const cust = await Customer.findById(id).lean();
-        if (!cust || cust.isBlocked) return null;
-        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
-      });
-      res.json(tokens);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
-router.post(
-  '/auth/firebase',
-  customerAuthLimiter,
-  validate({ body: z.object({ idToken: z.string().min(20) }) }),
-  async (req, res, next) => {
-    try {
-      const fb = await verifyFirebaseIdToken(req.body.idToken);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
-
-      if (!customer) {
-        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
-        customer = await Customer.create({
-          name: fb.name || 'FirstStore Customer',
-          phone: fallbackPhone,
-          email: fb.email,
-          city: 'Jaipur',
-          referralCode: `FS${fallbackPhone.slice(-6)}`,
-        });
-      }
-
-      if (customer.isBlocked) {
-        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
-      }
-
-      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
-        id: customer.id,
-        phone: customer.phone,
-        name: customer.name,
-        type: 'customer',
-      });
-
-      res.json({
-        accessToken,
-        refreshToken,
-        isNewUser: customer.name === 'FirstStore Guest',
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          walletBalance: customer.walletBalance,
-          referralCode: customer.referralCode,
-          language: customer.language,
-          addresses: customer.addresses,
-          notificationPrefs: customer.notificationPrefs,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post('/auth/logout', async (req, res, next) => {
-  try {
-    if (typeof req.body?.refreshToken === 'string') {
-      await revokeRefreshToken(req.body.refreshToken);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
 
 router.post(
   '/addresses',
@@ -494,91 +331,7 @@ router.post(
   }
 );
 
-router.post(
-  '/auth/refresh',
-  customerAuthLimiter,
-  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
-  async (req, res, next) => {
-    try {
-      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
-        const cust = await Customer.findById(id).lean();
-        if (!cust || cust.isBlocked) return null;
-        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
-      });
-      res.json(tokens);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
-router.post(
-  '/auth/firebase',
-  customerAuthLimiter,
-  validate({ body: z.object({ idToken: z.string().min(20) }) }),
-  async (req, res, next) => {
-    try {
-      const fb = await verifyFirebaseIdToken(req.body.idToken);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
-
-      if (!customer) {
-        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
-        customer = await Customer.create({
-          name: fb.name || 'FirstStore Customer',
-          phone: fallbackPhone,
-          email: fb.email,
-          city: 'Jaipur',
-          referralCode: `FS${fallbackPhone.slice(-6)}`,
-        });
-      }
-
-      if (customer.isBlocked) {
-        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
-      }
-
-      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
-        id: customer.id,
-        phone: customer.phone,
-        name: customer.name,
-        type: 'customer',
-      });
-
-      res.json({
-        accessToken,
-        refreshToken,
-        isNewUser: customer.name === 'FirstStore Guest',
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          walletBalance: customer.walletBalance,
-          referralCode: customer.referralCode,
-          language: customer.language,
-          addresses: customer.addresses,
-          notificationPrefs: customer.notificationPrefs,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post('/auth/logout', async (req, res, next) => {
-  try {
-    if (typeof req.body?.refreshToken === 'string') {
-      await revokeRefreshToken(req.body.refreshToken);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
 
 router.delete('/addresses/:addrId', requireCustomerAuth, async (req, res, next) => {
   try {
@@ -952,91 +705,7 @@ router.post(
   }
 );
 
-router.post(
-  '/auth/refresh',
-  customerAuthLimiter,
-  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
-  async (req, res, next) => {
-    try {
-      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
-        const cust = await Customer.findById(id).lean();
-        if (!cust || cust.isBlocked) return null;
-        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
-      });
-      res.json(tokens);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
-router.post(
-  '/auth/firebase',
-  customerAuthLimiter,
-  validate({ body: z.object({ idToken: z.string().min(20) }) }),
-  async (req, res, next) => {
-    try {
-      const fb = await verifyFirebaseIdToken(req.body.idToken);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
-
-      if (!customer) {
-        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
-        customer = await Customer.create({
-          name: fb.name || 'FirstStore Customer',
-          phone: fallbackPhone,
-          email: fb.email,
-          city: 'Jaipur',
-          referralCode: `FS${fallbackPhone.slice(-6)}`,
-        });
-      }
-
-      if (customer.isBlocked) {
-        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
-      }
-
-      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
-        id: customer.id,
-        phone: customer.phone,
-        name: customer.name,
-        type: 'customer',
-      });
-
-      res.json({
-        accessToken,
-        refreshToken,
-        isNewUser: customer.name === 'FirstStore Guest',
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          walletBalance: customer.walletBalance,
-          referralCode: customer.referralCode,
-          language: customer.language,
-          addresses: customer.addresses,
-          notificationPrefs: customer.notificationPrefs,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post('/auth/logout', async (req, res, next) => {
-  try {
-    if (typeof req.body?.refreshToken === 'string') {
-      await revokeRefreshToken(req.body.refreshToken);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
 
 /**
  * POST /v1/customer/orders
@@ -1267,91 +936,7 @@ router.post(
   }
 );
 
-router.post(
-  '/auth/refresh',
-  customerAuthLimiter,
-  validate({ body: z.object({ refreshToken: z.string().min(10) }) }),
-  async (req, res, next) => {
-    try {
-      const tokens = await rotateRefreshToken(req.body.refreshToken, 'customer', async (id) => {
-        const cust = await Customer.findById(id).lean();
-        if (!cust || cust.isBlocked) return null;
-        return { id: cust._id.toString(), phone: cust.phone, name: cust.name, type: 'customer' };
-      });
-      res.json(tokens);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
 
-router.post(
-  '/auth/firebase',
-  customerAuthLimiter,
-  validate({ body: z.object({ idToken: z.string().min(20) }) }),
-  async (req, res, next) => {
-    try {
-      const fb = await verifyFirebaseIdToken(req.body.idToken);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
-
-      if (!customer) {
-        const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
-        customer = await Customer.create({
-          name: fb.name || 'FirstStore Customer',
-          phone: fallbackPhone,
-          email: fb.email,
-          city: 'Jaipur',
-          referralCode: `FS${fallbackPhone.slice(-6)}`,
-        });
-      }
-
-      if (customer.isBlocked) {
-        return next(Errors.forbidden(customer.blockReason || 'Your account is blocked'));
-      }
-
-      const { accessToken, refreshToken } = await issueTokenPair(customer.id, 'customer', {
-        id: customer.id,
-        phone: customer.phone,
-        name: customer.name,
-        type: 'customer',
-      });
-
-      res.json({
-        accessToken,
-        refreshToken,
-        isNewUser: customer.name === 'FirstStore Guest',
-        customer: {
-          id: customer.id,
-          name: customer.name,
-          phone: customer.phone,
-          email: customer.email,
-          walletBalance: customer.walletBalance,
-          referralCode: customer.referralCode,
-          language: customer.language,
-          addresses: customer.addresses,
-          notificationPrefs: customer.notificationPrefs,
-        },
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post('/auth/logout', async (req, res, next) => {
-  try {
-    if (typeof req.body?.refreshToken === 'string') {
-      await revokeRefreshToken(req.body.refreshToken);
-    }
-    res.json({ ok: true });
-  } catch (err) {
-    next(err);
-  }
-});
 
 router.get('/orders', requireCustomerAuth, async (req, res, next) => {
   try {

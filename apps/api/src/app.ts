@@ -1,3 +1,4 @@
+import { csrf } from './middleware/csrf';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -32,6 +33,7 @@ import { storageProvider } from './services/storageProvider';
 export function createApp() {
   const app = express();
 
+  if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
   app.use(helmet());
   app.use(
     cors({
@@ -67,6 +69,8 @@ export function createApp() {
     next();
   });
 
+  app.use('/v1', csrf);
+  app.get('/v1/csrf', (_req, res) => { res.set('Cache-Control','no-store').sendStatus(204); });
   if (env.NODE_ENV !== 'test') {
     app.use(morgan('dev'));
     app.use(

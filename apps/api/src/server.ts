@@ -1,3 +1,6 @@
+import path from 'node:path';
+import next from 'next';
+import { Rider } from './models/Rider';
 import http from 'http';
 import { createApp } from './app';
 import { connectDB, disconnectDB } from './config/db';
@@ -7,17 +10,38 @@ import { bootRiderSchedulers } from './services/riderDispatch';
 
 async function bootstrap() {
   await connectDB();
+  // Dispatch uses a geospatial query immediately on startup.
+  await Rider.init();
   const app = createApp();
-  const server = http.createServer(app);
+  const web = process.env.UNIFIED_WEB === 'false' ? null : next({
+    dev: env.NODE_ENV !== 'production',
+    dir: path.resolve(__dirname, '../../web'),
+    port: env.PORT,
+    hostname: new URL(env.APP_ORIGIN).hostname,
+  });
+  await web?.prepare();
+  const handle = web?.getRequestHandler();
+  const server = http.createServer((req, res) => {
+    if (!handle || /^\/(v1|health|ready)(?:[/?]|$)/i.test(req.url || '')) {
+      app(req, res);
+      return;
+    }
+    handle(req, res).catch(error => {
+      console.error(error);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
   initSocket(server);
   bootRiderSchedulers();
 
   server.listen(env.PORT, () => {
-    console.log(`FirstStore API listening on http://localhost:${env.PORT}`);
+    console.log(`FirstStore listening on http://localhost:${env.PORT}`);
   });
 
   const shutdown = async () => {
     server.close();
+    await web?.close();
     await disconnectDB();
     process.exit(0);
   };

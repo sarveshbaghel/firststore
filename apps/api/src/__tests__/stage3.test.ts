@@ -1,3 +1,8 @@
+import { createServer } from 'node:http';
+import { io, Socket } from 'socket.io-client';
+import { initSocket } from '../realtime/socket';
+import { Customer } from '../models/Customer';
+import { csrfName } from '../utils/cookies';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import request from 'supertest';
@@ -29,6 +34,7 @@ let storeId = '';
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   await connectDB(mongoServer.getUri());
+  await Rider.createIndexes();
 
   const hash = await bcrypt.hash('FirstStore@2026', 10);
   await AdminUser.create([
@@ -177,6 +183,84 @@ afterAll(async () => {
 });
 
 describe('Stage 3 Store, Rider & Admin Operations', () => {
+  it('handles COD checkout, packing, live offer, GPS, delivery and deposit with concurrent role cookies', async () => {
+    const customer = await Customer.create({
+      name: 'Test Customer', phone: '9899999999', city: 'Jaipur', referralCode: 'COD-TEST',
+    });
+    const token = jwt.sign({id: customer.id, type:'customer'}, env.JWT_ACCESS_SECRET);
+    const cookies = [
+      'fs_customer_access=' + token, 'fs_partner_access=' + partnerToken,
+      'fs_rider_access=' + riderToken, 'fs_admin_access=' + admin1Token, csrfName + '=test',
+    ].join('; ');
+    const headers = {Cookie: cookies, Origin: env.APP_ORIGIN, 'X-CSRF-Token': 'test'};
+    const server = createServer(app);
+    const sockets = initSocket(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as {port:number}).port;
+    const connect = (role:string) => io('http://127.0.0.1:' + port, {
+      auth: {role}, transports: ['websocket'], extraHeaders: headers, reconnection: false,
+    });
+    const rider = connect('rider');
+    const tracker = connect('customer');
+    const receive = (socket: Socket, event: string) => new Promise<any>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Missing ' + event)), 10000);
+      socket.once(event, data => { clearTimeout(timer); resolve(data); });
+    });
+    const post = async (path:string, body = {}) => {
+      const res = await request(server).post('/v1/' + path).set(headers).send(body);
+      expect(res.status, path + ': ' + res.text).toBeLessThan(300);
+      return res.body;
+    };
+    try {
+      await Promise.all([receive(rider,'connect'), receive(tracker,'connect')]);
+      await Rider.updateOne({riderCode:'RDR-ST3-1'}, {
+        isOnline:true, availability:'online', assignedStoreId:storeId,
+        location: {type:'Point',coordinates:[75.8,26.8]}, locationUpdatedAt:new Date(),
+      });
+      const category = await Category.findOne({slug:'dairy-st3'});
+      const product = await Product.create({
+        sku:'COD-TEST', barcode:'8900000000066', name:'Milk', nameHi:'दूध', brand:'Test',
+        categoryId:category!._id, packSize:'1L', unit:'l', mrp:120, sellingPrice:110,
+        gstPercent:5, status:'active',
+      });
+      await InventoryItem.create({storeId, productId:product._id, onHand:100, reserved:0, isAvailable:true});
+      const coords = {lat:26.8, lng:75.8};
+      const {order} = await post('customer/orders', {
+        storeId, items:[{productId:product.id, qty:1}], paymentMode:'cod',
+        deliveryAddress:{house:'1',city:'Jaipur',...coords},
+      });
+      tracker.emit('join:order', order._id);
+      const partnerPath = 'partner/orders/' + order._id;
+      const riderPath = 'rider/orders/' + order._id;
+      await post(partnerPath + '/accept');
+      await request(server).patch('/v1/' + partnerPath + '/items/0').set(headers)
+        .send({status:'picked'}).expect(200);
+      const offer = receive(rider,'order:offer');
+      await post(partnerPath + '/pack');
+      const liveOffer = await offer;
+      expect(liveOffer.orderId).toBe(order._id);
+      expect(Date.parse(liveOffer.expiresAt)).toBeGreaterThan(Date.now());
+      await post(riderPath + '/accept');
+      await post(riderPath + '/arrived-store');
+      await post(riderPath + '/pickup',{handoverCode:order.handoverCode});
+      const gps = receive(tracker,'rider:location');
+      await post('rider/location', coords);
+      expect(await gps).toMatchObject(coords);
+      await post(riderPath + '/arrived-customer', coords);
+      const amount = order.bill.grandTotal;
+      await post(riderPath + '/deliver',{deliveryOtp:order.deliveryOtp, codAmount:amount});
+      await post('rider/cod-deposit',{amount, depositedTo:'Test Store'});
+      const deposits = await request(server).get('/v1/riders/cod-deposits').set(headers).expect(200);
+      expect(deposits.body.items[0].amount).toBe(amount);
+      await request(server).get('/v1/orders/' + order._id).set(headers).expect(200);
+      expect((await Order.findById(order._id))?.status).toBe('delivered');
+    } finally {
+      rider.disconnect();
+      tracker.disconnect();
+      await sockets.close();
+    }
+  }, 60000);
+
   it('supports partner store settings, bulk inventory, expiry & reorder suggestions with picker guard', async () => {
     const pickerDeny = await request(app)
       .patch(`/v1/partner/stores/${storeId}/settings`)

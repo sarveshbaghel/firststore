@@ -1,3 +1,5 @@
+import { readCookie } from '../utils/cookies';
+import { Order } from '../models/Order';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
@@ -14,6 +16,7 @@ interface DecodedSocketToken {
 
 export function initSocket(httpServer: HttpServer): SocketIOServer {
   io = new SocketIOServer(httpServer, {
+    allowRequest: (req, done) => done(null, !req.headers.origin || corsOrigins.includes(req.headers.origin)),
     cors: {
       origin: corsOrigins,
       credentials: true,
@@ -21,18 +24,22 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
   });
 
   io.on('connection', (socket) => {
+    const role = socket.handshake.auth?.role;
     const token =
       typeof socket.handshake.auth?.token === 'string'
         ? socket.handshake.auth.token
         : typeof socket.handshake.headers?.authorization === 'string' &&
           socket.handshake.headers.authorization.startsWith('Bearer ')
         ? socket.handshake.headers.authorization.slice(7)
+        : ['admin','partner','customer','rider'].includes(role)
+        ? readCookie(socket.handshake.headers.cookie, 'fs_' + role + '_access')
         : null;
 
     let decoded: DecodedSocketToken | null = null;
     if (token) {
       try {
         decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as DecodedSocketToken;
+        if ('purpose' in decoded || !decoded.id || (role && (decoded.type ?? 'admin') !== role)) throw new Error('Invalid session');
         if (decoded.type === 'rider' && decoded.id) {
           socket.join(`rider:${decoded.id}`);
         }
@@ -55,8 +62,12 @@ export function initSocket(httpServer: HttpServer): SocketIOServer {
       }
     });
 
-    socket.on('join:order', (orderId: string) => {
-      if (!decoded || decoded.type === 'rider') return;
+    socket.on('join:order', async (orderId: string) => {
+      if (!decoded || decoded.type === 'rider' || typeof orderId !== 'string' || !/^[a-f0-9]{24}$/i.test(orderId)) return;
+      if (decoded.type) {
+        const owner = decoded.type === 'customer' ? {customerId: decoded.id} : {storeId: {$in: decoded.storeIds}};
+        if (!await Order.exists({_id: orderId, ...owner}).catch(() => null)) return;
+      }
       socket.join(`order:${orderId}`);
     });
 

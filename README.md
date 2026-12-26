@@ -7,26 +7,19 @@ Franchise-driven 10–15 minute quick-commerce platform built with:
 - **Database:** MongoDB (Mongoose ODM + `2dsphere` geospatial indexes)
 - **Brand Theme:** Espresso (`#3E362E`), Caramel Bronze (`#865D36`), Warm Taupe (`#93785B`), Latte Sand (`#AC8968`)
 
-## Monorepo Structure
+## Single-origin runtime
 
-```text
-├── apps/
-│   ├── api/        # Express.js + MongoDB + Socket.IO backend (port 5000)
-│   ├── admin/      # Head-Office Admin Panel (Next.js, port 3000)
-│   ├── customer/   # Customer Web / PWA — EN & HI (Next.js, port 3001)
-│   ├── partner/    # Partner Store Dashboard & Picker UI (Next.js, port 3002)
-│   └── rider/      # Delivery Rider Web / PWA (Next.js, port 3003)
-├── packages/
-│   └── shared/     # RBAC matrix, status state machines, Zod validators, INR/IST formatters
-└── docs/
-    └── decisions.md
-```
+One Node process in `apps/api` serves Express, Socket.IO, dispatch timers and Next.js from `apps/web`. The landing page is at / and the portals are at /shop, /partner, /rider and /admin. Shared types live in packages/shared.
+
+Use Node 24.12+ and MongoDB. Set APP_ORIGIN and NEXT_PUBLIC_APP_ORIGIN to the same external URL before building. Leave NEXT_PUBLIC_API_ORIGIN and NEXT_PUBLIC_SOCKET_URL empty for same-origin requests. Production requires HTTPS outside loopback, distinct random JWT secrets of at least 32 characters and development OTP disabled. Run one instance behind one trusted reverse proxy that replaces forwarded headers and supports WebSocket upgrades. Mount persistent storage at apps/api/private-uploads. Health probes use /health and /ready.
+
+See [Android and API contract](docs/mobile.md) for device configuration.
 
 ## Quick Start
 
 1. **Install dependencies:**
    ```bash
-   npm install
+   npm ci
    ```
 
 2. **Configure environment:**
@@ -39,11 +32,7 @@ Franchise-driven 10–15 minute quick-commerce platform built with:
    ```
    Seeds **3 cities** (Jaipur, Indore, Surat), **5 franchises**, **8 stores**, **312 products** across **12 categories**, **10 riders**, **30 customers**, **100 orders** across all statuses, coupons (`WELCOME50`, `SAVE10`, `FREEDEL`), banners, refunds, support tickets, and settlements.
 
-4. **Run API + Frontends:**
-   ```bash
-   npm run dev       # API (5000) + Admin Panel (3000)
-   npm run dev:all   # API (5000) + Admin (3000) + Customer (3001) + Partner (3002) + Rider (3003)
-   ```
+4. Run `npm run dev` for local development or `npm run build` followed by `npm start` in production. Only seed a disposable development database.
 
 5. **Run Typecheck, Build & Tests:**
    ```bash
@@ -54,7 +43,7 @@ Franchise-driven 10–15 minute quick-commerce platform built with:
 
 ## Seeded Test Accounts (Development)
 
-### Admin Panel (`http://localhost:3000/login`)
+### Admin Panel (`http://localhost:3000/admin/login`)
 Password for all admin accounts: `FirstStore@2026` | Dev 2-step OTP: `123456`
 
 | Role | Email |
@@ -66,10 +55,10 @@ Password for all admin accounts: `FirstStore@2026` | Dev 2-step OTP: `123456`
 | Support | `support@firststore.in` |
 | Franchise Manager (Rajasthan) | `fm.jaipur@firststore.in` |
 
-### Customer Web App (`http://localhost:3001`)
+### Customer Web App (`http://localhost:3000/shop`)
 - Any valid 10-digit Indian mobile number (e.g., `9800000001` through `9800000030`) with Dev OTP `123456`.
 
-### Partner Store Dashboard & Picker App (`http://localhost:3002/login`)
+### Partner Store Dashboard & Picker App (`http://localhost:3000/partner/login`)
 Dev OTP: `123456` or 4-digit PIN: `1234` (assigned to Malviya Nagar Store, Jaipur)
 
 | Role | Name | Phone | PIN |
@@ -78,7 +67,7 @@ Dev OTP: `123456` or 4-digit PIN: `1234` (assigned to Malviya Nagar Store, Jaipu
 | Store Manager | Neha Rathore | `9600000002` | `1234` |
 | Picker / Packer | Vikram Meena | `9600000003` | `1234` |
 
-### Rider PWA (`http://localhost:3003/login`)
+### Rider PWA (`http://localhost:3000/rider/login`)
 Dev OTP: `123456`
 - `9700000001` – `9700000006`: Approved & online-ready around seeded stores
 - `9700000007`: KYC `under_review`

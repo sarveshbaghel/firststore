@@ -1,3 +1,4 @@
+import { accessHeader } from '../utils/cookies';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { AdminModule, AdminRole, canWriteModule, hasModuleAccess } from '@firststore/shared';
@@ -50,7 +51,7 @@ declare global {
 }
 
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+  const authHeader = accessHeader(req, 'admin');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(Errors.unauthorized('Missing or invalid authorization header'));
   }
@@ -58,7 +59,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   const token = authHeader.slice(7);
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthUser & { type?: string };
-    if (payload.type === 'customer' || payload.type === 'partner' || payload.type === 'rider') {
+    if ('purpose' in payload || payload.type === 'customer' || payload.type === 'partner' || payload.type === 'rider') {
       return next(Errors.forbidden('Admin credentials required'));
     }
     req.user = payload;
@@ -69,7 +70,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
 }
 
 export function requirePartnerAuth(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+  const authHeader = accessHeader(req, 'partner');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(Errors.unauthorized('Please log in to continue'));
   }
@@ -88,7 +89,7 @@ export function requirePartnerAuth(req: Request, _res: Response, next: NextFunct
 }
 
 export function requireRiderAuth(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+  const authHeader = accessHeader(req, 'rider');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(Errors.unauthorized('Please log in to continue'));
   }
@@ -107,7 +108,7 @@ export function requireRiderAuth(req: Request, _res: Response, next: NextFunctio
 }
 
 export function requireCustomerAuth(req: Request, _res: Response, next: NextFunction): void {
-  const authHeader = req.headers.authorization;
+  const authHeader = accessHeader(req, 'customer');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return next(Errors.unauthorized('Please log in to continue'));
   }

@@ -1,3 +1,4 @@
+import { setRoleAuthCookies, clearRoleAuthCookies } from '../../utils/cookies';
 import crypto from 'crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -44,28 +45,6 @@ const changePasswordSchema = z.object({
   newPassword: adminPasswordSchema,
 });
 
-function signTokens(user: {
-  id: string;
-  email: string;
-  name: string;
-  role: string;
-  assignedRegions: string[];
-}) {
-  const payload = {
-    id: user.id,
-    email: user.email,
-    name: user.name,
-    role: user.role,
-    assignedRegions: user.assignedRegions,
-  };
-  const accessToken = jwt.sign(payload, env.JWT_ACCESS_SECRET, {
-    expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions['expiresIn'],
-  });
-  const refreshToken = jwt.sign({ id: user.id }, env.JWT_REFRESH_SECRET, {
-    expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions['expiresIn'],
-  });
-  return { accessToken, refreshToken };
-}
 
 /**
  * POST /v1/auth/login
@@ -201,6 +180,7 @@ router.post('/verify-otp', adminAuthLimiter, validate({ body: verifyOtpSchema })
       assignedRegions: user.assignedRegions,
     });
 
+    setRoleAuthCookies(res, 'admin', tokens);
     res.json({
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
@@ -235,6 +215,7 @@ router.post(
           assignedRegions: user.assignedRegions,
         };
       });
+      setRoleAuthCookies(res, 'admin', tokens);
       res.json(tokens);
     } catch (err) {
       next(err);
@@ -244,6 +225,7 @@ router.post(
 
 router.post('/logout', async (req, res, next) => {
   try {
+    clearRoleAuthCookies(res, 'admin');
     if (typeof req.body?.refreshToken === 'string') {
       await revokeRefreshToken(req.body.refreshToken);
     }
@@ -291,6 +273,7 @@ router.post(
         assignedRegions: user.assignedRegions,
       });
 
+      setRoleAuthCookies(res, 'admin', tokens);
       res.json({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,

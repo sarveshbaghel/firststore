@@ -4,6 +4,8 @@ node_modules/
 .pnp.js
 
 # Builds
+/app-customer-debug.apk
+/app-rider-debug.apk
 dist/
 build/
 .next/
@@ -30,3 +32,5 @@ Thumbs.db
 # Uploads & Temp
 uploads/
 coverage/
+private-uploads/
+*.tsbuildinfo

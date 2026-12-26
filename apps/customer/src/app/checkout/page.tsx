@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { formatINR } from '@firststore/shared';
 import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { API_BASE, useCustomer } from '@/lib/customer-context';
+import { trackBeginCheckout, trackPurchase } from '@/lib/analytics';
 import { CustomerShell } from '@/components/CustomerShell';
 
 declare global {
@@ -103,12 +104,14 @@ export default function CheckoutPage() {
     if (!res.ok) throw new Error(data.message || 'Order creation failed');
 
     clearCart();
+    trackPurchase(data.order._id, data.order.bill?.grandTotal ?? grandTotal, paymentMode);
     setPlacedOrderId(data.order._id);
     setPlacedOrderNum(data.order.orderNumber);
   }
 
   async function handlePay() {
     if (processing || !isOnline || !store?.id) return;
+    trackBeginCheckout(grandTotal, cart.length);
     setProcessing(true);
     setError(null);
 

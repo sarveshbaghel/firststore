@@ -7,6 +7,8 @@ import { Customer } from '../../models/Customer';
 import { Rider } from '../../models/Rider';
 import { Settlement } from '../../models/Settlement';
 import { Coupon } from '../../models/Promotion';
+import { StaffUser } from '../../models/StaffUser';
+import { CustomerFeedback } from '../../models/CustomerFeedback';
 
 const router = Router();
 
@@ -138,6 +140,48 @@ router.get('/summary', requireAuth, requireModule('reports'), async (req, res, n
         status: s.status,
       };
     });
+
+    if (type === 'acquisition') {
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      const dateFmt = (d: Date) =>
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+
+      const [custs, riders, partners] = await Promise.all([
+        Customer.find({ createdAt: { $gte: since } }).select('createdAt firebaseUid').lean(),
+        Rider.find({ createdAt: { $gte: since } }).select('createdAt firebaseUid').lean(),
+        StaffUser.find({ createdAt: { $gte: since } }).select('createdAt firebaseUid').lean(),
+      ]);
+
+      const map = new Map<string, { date: string; role: string; source: string; count: number }>();
+      const add = (dt: Date, role: string, hasFirebase: boolean) => {
+        const date = dateFmt(dt);
+        const source = hasFirebase ? 'firebase' : 'otp_or_pin';
+        const key = `${date}|${role}|${source}`;
+        const existing = map.get(key) || { date, role, source, count: 0 };
+        existing.count += 1;
+        map.set(key, existing);
+      };
+
+      for (const c of custs) add(c.createdAt, 'customer', Boolean((c as { firebaseUid?: string }).firebaseUid));
+      for (const r of riders) add(r.createdAt, 'rider', Boolean((r as { firebaseUid?: string }).firebaseUid));
+      for (const p of partners) add(p.createdAt, 'partner', Boolean((p as { firebaseUid?: string }).firebaseUid));
+
+      const acqRows = Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
+      return res.json({ type, generatedAt: new Date().toISOString(), rows: acqRows });
+    }
+
+    if (type === 'feedback') {
+      const fbItems = await CustomerFeedback.find().sort({ createdAt: -1 }).limit(100).lean();
+      const fbRows = fbItems.map((f) => ({
+        date: new Date(f.createdAt).toISOString().slice(0, 10),
+        rating: f.rating,
+        category: f.category,
+        message: f.message,
+        source: f.source,
+      }));
+      return res.json({ type, generatedAt: new Date().toISOString(), rows: fbRows });
+    }
+
     return res.json({ type, generatedAt: new Date().toISOString(), rows });
   } catch (err) {
     next(err);

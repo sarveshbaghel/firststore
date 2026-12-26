@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import { API_BASE, CustomerProfile, useCustomer } from '@/lib/customer-context';
+import { trackSignUp } from '@/lib/analytics';
 import { signInWithGoogleFirebase } from '@/lib/firebase';
 
 export function OtpLoginModal({
@@ -76,6 +77,7 @@ export function OtpLoginModal({
 
       setAuth(data.accessToken, data.customer as CustomerProfile);
       if (data.isNewUser) {
+        trackSignUp('otp');
         setStep('profile');
       } else {
         onSuccess?.();
@@ -101,6 +103,9 @@ export function OtpLoginModal({
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Firebase login failed');
       setAuth(data.accessToken, data.customer as CustomerProfile);
+      if (data.isNewUser) {
+        trackSignUp('google');
+      }
       onSuccess?.();
       onClose();
     } catch (err) {

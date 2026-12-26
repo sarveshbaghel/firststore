@@ -16,6 +16,7 @@ import { SupportTicket } from '../../models/SupportTicket';
 import { ConsentRecord } from '../../models/Compliance';
 import { Franchise } from '../../models/Franchise';
 import { ProductReview } from '../../models/Growth';
+import { CustomerFeedback } from '../../models/CustomerFeedback';
 import { allowDevOtp, env } from '../../config/env';
 import { Errors } from '../../utils/errors';
 import { validate } from '../../middleware/validate';
@@ -1794,5 +1795,42 @@ router.post('/membership/subscribe', requireCustomerAuth, async (req, res, next)
     next(err);
   }
 });
+
+const feedbackLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test' && process.env.FORCE_RATE_LIMIT !== '1',
+});
+
+router.post(
+  '/feedback',
+  feedbackLimiter,
+  validate({
+    body: z.object({
+      rating: z.number().int().min(1).max(5),
+      category: z.enum(['delivery', 'products', 'pricing', 'app', 'other']).default('other'),
+      message: z.string().trim().min(5).max(500),
+      website: z.string().optional(), // honeypot
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      if (req.body.website && req.body.website.trim().length > 0) {
+        return next(Errors.badRequest('Submission rejected by spam filter'));
+      }
+      const fb = await CustomerFeedback.create({
+        rating: req.body.rating,
+        category: req.body.category,
+        message: req.body.message,
+        source: 'web',
+      });
+      res.status(201).json({ feedback: { id: fb.id, rating: fb.rating, category: fb.category } });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 export default router;

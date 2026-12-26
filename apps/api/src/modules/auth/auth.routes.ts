@@ -1,5 +1,7 @@
+import crypto from 'crypto';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { adminPasswordSchema, emailSchema } from '@firststore/shared';
@@ -18,6 +20,14 @@ import {
 import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 
 const router = Router();
+
+const adminAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => env.NODE_ENV === 'test' && process.env.FORCE_RATE_LIMIT !== '1',
+});
 
 const loginSchema = z.object({
   email: emailSchema,
@@ -61,7 +71,7 @@ function signTokens(user: {
  * POST /v1/auth/login
  * Step 1: Email + password check with 5-attempt / 15-minute lockout (PRD 11.3 & 16.2).
  */
-router.post('/login', validate({ body: loginSchema }), async (req, res, next) => {
+router.post('/login', adminAuthLimiter, validate({ body: loginSchema }), async (req, res, next) => {
   try {
     const { email, password } = req.body;
     const user = await AdminUser.findOne({ email: email.toLowerCase() });
@@ -133,7 +143,7 @@ router.post('/login', validate({ body: loginSchema }), async (req, res, next) =>
  * POST /v1/auth/verify-otp
  * Step 2: Verify 6-digit OTP and issue JWT access + refresh tokens.
  */
-router.post('/verify-otp', validate({ body: verifyOtpSchema }), async (req, res, next) => {
+router.post('/verify-otp', adminAuthLimiter, validate({ body: verifyOtpSchema }), async (req, res, next) => {
   try {
     const { challengeToken, otp } = req.body;
     let decoded: { id: string; purpose?: string };
@@ -341,6 +351,87 @@ router.post(
       });
 
       res.json({ message: 'Password updated successfully' });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /v1/auth/forgot-password
+ * Generates a single-use 15-minute reset token (hashed at rest with SHA-256).
+ */
+router.post(
+  '/forgot-password',
+  adminAuthLimiter,
+  validate({ body: z.object({ email: emailSchema }) }),
+  async (req, res, next) => {
+    try {
+      const user = await AdminUser.findOne({ email: req.body.email.toLowerCase(), status: 'active' });
+      let devResetToken: string | undefined;
+      if (user) {
+        const rawToken = crypto.randomBytes(24).toString('hex');
+        user.resetTokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        user.resetTokenExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+        await user.save();
+        if (allowDevOtp) devResetToken = rawToken;
+      }
+      res.json({
+        message: 'If that account exists, a password reset link has been sent.',
+        ...(devResetToken ? { devResetToken } : {}),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+/**
+ * POST /v1/auth/reset-password
+ * Verifies single-use reset token, updates password, and revokes all refresh tokens.
+ */
+router.post(
+  '/reset-password',
+  adminAuthLimiter,
+  validate({
+    body: z.object({
+      token: z.string().min(10),
+      newPassword: adminPasswordSchema,
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const tokenHash = crypto.createHash('sha256').update(req.body.token).digest('hex');
+      const user = await AdminUser.findOne({
+        resetTokenHash: tokenHash,
+        resetTokenExpiresAt: { $gt: new Date() },
+        status: 'active',
+      });
+      if (!user) {
+        return next(Errors.badRequest('Invalid or expired password reset token'));
+      }
+
+      user.passwordHash = await bcrypt.hash(req.body.newPassword, 12);
+      user.resetTokenHash = undefined;
+      user.resetTokenExpiresAt = undefined;
+      user.failedLoginAttempts = 0;
+      user.lockUntil = undefined;
+      user.mustChangePassword = false;
+      user.passwordChangedAt = new Date();
+      await user.save();
+      await revokeAllSubjectTokens(user.id, 'admin');
+
+      await recordAudit({
+        actorId: user.id,
+        actorName: user.name,
+        actorRole: user.role,
+        event: 'password_reset',
+        objectType: 'AdminUser',
+        objectId: user.id,
+        req,
+      });
+
+      res.json({ message: 'Password reset successfully' });
     } catch (err) {
       next(err);
     }

@@ -14,6 +14,8 @@ export interface IAdminUser extends Document {
   twoStepEnabled: boolean;
   pendingOtp?: string;
   pendingOtpExpiresAt?: Date;
+  resetTokenHash?: string;
+  resetTokenExpiresAt?: Date;
   mustChangePassword: boolean;
   passwordChangedAt: Date;
   lastLoginAt?: Date;
@@ -35,6 +37,8 @@ const adminUserSchema = new Schema<IAdminUser>(
     twoStepEnabled: { type: Boolean, default: true },
     pendingOtp: { type: String },
     pendingOtpExpiresAt: { type: Date },
+    resetTokenHash: { type: String },
+    resetTokenExpiresAt: { type: Date },
     mustChangePassword: { type: Boolean, default: true },
     passwordChangedAt: { type: Date, default: Date.now },
     lastLoginAt: { type: Date },

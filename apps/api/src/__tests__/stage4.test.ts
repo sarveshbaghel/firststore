@@ -12,6 +12,7 @@ import { Store } from '../models/Store';
 import { Category, Product } from '../models/Catalogue';
 import { InventoryItem } from '../models/InventoryItem';
 import { Customer } from '../models/Customer';
+import { Rider } from '../models/Rider';
 import { StaffUser } from '../models/StaffUser';
 import { Order } from '../models/Order';
 
@@ -29,6 +30,7 @@ let nonFoodProdId = '';
 beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   await connectDB(mongoServer.getUri());
+  await Rider.init();
 
   const hash = await bcrypt.hash('FirstStore@2026', 10);
   await AdminUser.create({

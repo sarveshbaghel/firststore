@@ -13,6 +13,8 @@ const REPORT_TYPES = [
   { id: 'customer', label: 'Customers' },
   { id: 'promotions', label: 'Promotions' },
   { id: 'finance', label: 'Finance' },
+  { id: 'acquisition', label: 'Daily Acquisition' },
+  { id: 'feedback', label: 'Customer Feedback' },
 ];
 
 export default function ReportsPage() {

@@ -2,6 +2,8 @@ package `in`.firststore.mobile
 
 import android.app.Application
 import android.content.Context
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.google.firebase.auth.FirebaseAuth
@@ -31,7 +33,10 @@ data class Tokens(val accessToken: String, val refreshToken: String)
 
 interface Api {
     @POST("auth/firebase")
-    suspend fun login(@Body body: Map<String, String>): Tokens
+    suspend fun login(@Body body: Map<String, String>): JsonObject
+
+    @POST("auth/signup")
+    suspend fun signup(@Body body: JsonElement): JsonObject
 
     @POST("auth/refresh")
     suspend fun refresh(@Body body: Map<String, String>): Tokens
@@ -69,7 +74,7 @@ interface Api {
 
 data class SocketEvent(val name: String, val payload: String, val ts: Long = System.currentTimeMillis())
 
-class RoleSession(val role: String, context: Context) {
+class RoleSession(val role: String, private val context: Context) {
     private val api = Retrofit.Builder()
         .baseUrl(BuildConfig.ORIGIN + "/v1/" + role + "/")
         .addConverterFactory(GsonConverterFactory.create())
@@ -102,11 +107,34 @@ class RoleSession(val role: String, context: Context) {
         listen(order, storeRoom)
     }
 
+    suspend fun exchangeFirebaseToken(idToken: String): JsonObject {
+        val res = api.login(mapOf("idToken" to idToken))
+        val at = res.get("accessToken")?.asString
+        val rt = res.get("refreshToken")?.asString
+        if (!at.isNullOrBlank() && !rt.isNullOrBlank()) {
+            store(Tokens(at, rt))
+        }
+        return res
+    }
+
+    suspend fun signupWithFirebase(body: JsonObject): JsonObject {
+        val res = api.signup(body)
+        val at = res.get("accessToken")?.asString
+        val rt = res.get("refreshToken")?.asString
+        if (!at.isNullOrBlank() && !rt.isNullOrBlank()) {
+            store(Tokens(at, rt))
+        }
+        return res
+    }
+
     suspend fun login(email: String, password: String) {
         val auth = FirebaseAuth.getInstance()
         val user = auth.signInWithEmailAndPassword(email, password).await().user!!
         try {
-            api.login(mapOf("idToken" to user.getIdToken(true).await().token!!)).also(::store)
+            if (user.email != null && !user.isEmailVerified) {
+                throw IllegalStateException("Please verify your email address before signing in.")
+            }
+            exchangeFirebaseToken(user.getIdToken(true).await().token!!)
         } finally {
             auth.signOut()
         }
@@ -148,6 +176,10 @@ class RoleSession(val role: String, context: Context) {
             authorized { api.logout(it, refresh) }
         } finally {
             clear()
+            runCatching { FirebaseAuth.getInstance().signOut() }
+            runCatching {
+                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+            }
         }
     }
 
@@ -200,15 +232,21 @@ class SessionManager @Inject constructor(@ApplicationContext context: Context) {
     val partner = RoleSession("partner", context)
 }
 
-fun Throwable.friendlyMessage(fallback: String = "Request failed"): String {
-    if (this is HttpException) {
-        val raw = runCatching { response()?.errorBody()?.string() }.getOrNull()
-        if (!raw.isNullOrBlank()) {
-            val parsed = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
-            val msg = parsed?.get("message")?.asString
-            if (!msg.isNullOrBlank()) return msg
-        }
-        return "$fallback (HTTP ${code()})"
+data class ApiErrorDetails(val httpCode: Int, val code: String?, val message: String)
+
+fun Throwable.apiError(fallback: String = "Request failed"): ApiErrorDetails? {
+    if (this !is HttpException) return null
+    val raw = runCatching { response()?.errorBody()?.string() }.getOrNull()
+    if (!raw.isNullOrBlank()) {
+        val parsed = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull()
+        val code = parsed?.get("code")?.asString
+        val msg = parsed?.get("message")?.asString
+        if (!msg.isNullOrBlank()) return ApiErrorDetails(code(), code, msg)
     }
+    return ApiErrorDetails(code(), null, "$fallback (HTTP ${code()})")
+}
+
+fun Throwable.friendlyMessage(fallback: String = "Request failed"): String {
+    apiError(fallback)?.let { return it.message }
     return message?.takeIf { it.isNotBlank() } ?: fallback
 }

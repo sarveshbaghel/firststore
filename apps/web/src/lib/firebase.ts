@@ -5,6 +5,8 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signOut,
   type Auth, RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult,
 } from 'firebase/auth';
@@ -55,10 +57,29 @@ export async function signInWithEmailFirebase(email: string, password: string): 
   return cred.user.getIdToken(true);
 }
 
-export async function signUpWithEmailFirebase(email: string, password: string): Promise<string> {
+export async function signUpWithEmailFirebase(
+  email: string,
+  password: string,
+): Promise<{ idToken: string | null; emailVerified: boolean }> {
   const auth = getFirebaseAuth();
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  return cred.user.getIdToken(true);
+  if (!cred.user.emailVerified) {
+    await sendEmailVerification(cred.user);
+    return { idToken: null, emailVerified: false };
+  }
+  return { idToken: await cred.user.getIdToken(true), emailVerified: true };
+}
+
+export async function refreshVerifiedIdToken(): Promise<{ idToken: string | null; emailVerified: boolean }> {
+  const user = getFirebaseAuth().currentUser;
+  if (!user) return { idToken: null, emailVerified: false };
+  await user.reload();
+  if (!user.emailVerified) return { idToken: null, emailVerified: false };
+  return { idToken: await user.getIdToken(true), emailVerified: true };
+}
+
+export async function sendPasswordResetFirebase(email: string): Promise<void> {
+  await sendPasswordResetEmail(getFirebaseAuth(), email.trim());
 }
 
 export async function signOutFirebase(): Promise<void> {

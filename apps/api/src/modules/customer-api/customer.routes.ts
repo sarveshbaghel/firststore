@@ -25,7 +25,7 @@ import { requireCustomerAuth } from '../../middleware/auth';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 import { withTransaction } from '../../utils/dbTx';
 import { paymentProvider } from '../../services/paymentProvider';
 import { storageProvider } from '../../services/storageProvider';
@@ -109,6 +109,7 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb);
       let customer = fb.phone
         ? await Customer.findOne({ phone: fb.phone })
         : fb.email

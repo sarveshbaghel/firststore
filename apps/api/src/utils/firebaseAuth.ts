@@ -49,7 +49,24 @@ export interface VerifiedFirebaseUser {
   uid: string;
   phone?: string;
   email?: string;
+  emailVerified: boolean;
+  signInProvider?: string;
   name?: string;
+}
+
+export function assertVerifiedFirebaseEmail(
+  fb: VerifiedFirebaseUser,
+  options?: { requireGoogle?: boolean },
+): void {
+  if (options?.requireGoogle) {
+    if (fb.signInProvider !== 'google.com' || !fb.email || !fb.emailVerified) {
+      throw Errors.forbidden('Admin sign-in requires a verified Google account.');
+    }
+    return;
+  }
+  if (fb.email && !fb.emailVerified) {
+    throw Errors.forbidden('Please verify your email address before continuing.');
+  }
 }
 
 export function normalizeIndianPhone(raw?: string): string | undefined {
@@ -65,10 +82,13 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
   if (fbApp) {
     try {
       const decoded = await getAuth(fbApp).verifyIdToken(idToken, true);
+      const fbMeta = decoded.firebase as { sign_in_provider?: string } | undefined;
       return {
         uid: decoded.uid,
         phone: normalizeIndianPhone(decoded.phone_number),
         email: decoded.email?.toLowerCase(),
+        emailVerified: decoded.email_verified === true,
+        signInProvider: fbMeta?.sign_in_provider,
         name: typeof decoded.name === 'string' ? decoded.name : undefined,
       };
     } catch {
@@ -107,10 +127,13 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
     throw Errors.unauthorized('Firebase token missing subject');
   }
 
+  const fbMeta = payload.firebase as { sign_in_provider?: string } | undefined;
   return {
     uid: payload.sub,
     phone: normalizeIndianPhone(typeof payload.phone_number === 'string' ? payload.phone_number : undefined),
     email: typeof payload.email === 'string' ? payload.email.toLowerCase() : undefined,
+    emailVerified: payload.email_verified === true,
+    signInProvider: fbMeta?.sign_in_provider,
     name: typeof payload.name === 'string' ? payload.name : undefined,
   };
 }

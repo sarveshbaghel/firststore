@@ -41,7 +41,7 @@ fun PartnerApp(session: RoleSession, onHome: () -> Unit) {
                 )
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).padding(20.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
                 SignInCard(
                     title = "Partner Sign In",
                     subtitle = "Manage store orders, packing, inventory, and earnings.",

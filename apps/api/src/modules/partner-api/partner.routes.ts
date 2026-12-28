@@ -27,7 +27,7 @@ import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
 import { notificationService } from '../../services/notificationService';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 
 const router = Router();
 const partnerAuthLimiter = rateLimit({
@@ -173,6 +173,7 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb);
       const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }];
       if (fb.email) orClauses.push({ email: fb.email });
       if (fb.phone) orClauses.push({ phone: fb.phone });
@@ -259,6 +260,7 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb);
       const verifiedPhone = fb.phone || req.body.phone;
 
       const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }, { phone: verifiedPhone }];

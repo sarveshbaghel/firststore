@@ -341,13 +341,14 @@ private fun CustomerHomeTab(
         }
 
         if (loading) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = FirstStoreColors.Brand600)
-            }
+            LoadingState("Loading store catalog…", Modifier.weight(1f))
         } else if (products.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("No products available in this store.", color = FirstStoreColors.TextSecondary)
-            }
+            EmptyState(
+                title = "No products available",
+                subtitle = "Try another category or search term.",
+                icon = Icons.Outlined.Inventory2,
+                modifier = Modifier.weight(1f),
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -390,12 +391,22 @@ private fun CustomerHomeTab(
                                         Modifier
                                             .align(Alignment.TopStart)
                                             .padding(6.dp)
-                                            .background(FirstStoreColors.Warning, RoundedCornerShape(6.dp))
+                                            .background(FirstStoreColors.Primary, RoundedCornerShape(6.dp))
                                             .padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Text("$discount% OFF", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .background(Color(0xFFF3F4F6), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = FirstStoreColors.Primary, modifier = Modifier.size(11.dp))
+                                Text("12 MINS", style = MaterialTheme.typography.labelSmall, color = FirstStoreColors.Text)
                             }
                             if (p.brand.isNotBlank()) {
                                 Text(p.brand, style = MaterialTheme.typography.labelSmall, color = FirstStoreColors.TextSecondary, maxLines = 1)
@@ -414,22 +425,26 @@ private fun CustomerHomeTab(
                                         )
                                     }
                                 }
+                // Outlined ADD or green minus/qty/plus control
                                 if (qty == 0) {
                                     OutlinedButton(
                                         onClick = { onAdd(p) },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                        shape = RoundedCornerShape(8.dp),
-                                    ) { Text("Add") }
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        shape = FirstStoreShapes.Button,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, FirstStoreColors.Primary),
+                                        modifier = Modifier.heightIn(min = 38.dp),
+                                    ) { Text("ADD", fontWeight = FontWeight.Bold, color = FirstStoreColors.Primary) }
                                 } else {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
-                                            .background(FirstStoreColors.Brand600, RoundedCornerShape(8.dp))
+                                            .heightIn(min = 38.dp)
+                                            .background(FirstStoreColors.Primary, FirstStoreShapes.Button)
                                             .padding(horizontal = 4.dp, vertical = 2.dp),
                                     ) {
-                                        Text("−", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRemove(p) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                                        Text("−", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onRemove(p) }.padding(horizontal = 10.dp, vertical = 6.dp))
                                         Text("$qty", color = Color.White, fontWeight = FontWeight.Bold)
-                                        Text("+", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onAdd(p) }.padding(horizontal = 8.dp, vertical = 4.dp))
+                                        Text("+", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { onAdd(p) }.padding(horizontal = 10.dp, vertical = 6.dp))
                                     }
                                 }
                             }
@@ -718,9 +733,7 @@ private fun CustomerOrdersTab(
     }
 
     if (!signedIn) {
-        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            SignInCard("Sign in to view orders", "Track deliveries live and view your delivery OTP.", session)
-        }
+        SignInCard("Sign in to view orders", "Track deliveries live and view your delivery OTP.", session)
         return
     }
 
@@ -818,9 +831,7 @@ private fun CustomerAccountTab(
     var showAddAddress by remember { mutableStateOf(false) }
 
     if (!signedIn) {
-        Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-            SignInCard("Customer Sign In", "Sign in with your FirstStore email & password.", session)
-        }
+        SignInCard("Customer Sign In", "Sign in with your FirstStore email & password or Google.", session)
         return
     }
 

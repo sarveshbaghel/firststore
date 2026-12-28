@@ -42,6 +42,9 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.google.firebase:firebase-auth:23.2.1")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
     implementation("io.socket:socket.io-client:2.1.2") { exclude(group = "org.json") }
     implementation("org.osmdroid:osmdroid-android:6.1.20")

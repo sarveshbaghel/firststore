@@ -77,6 +77,8 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_partner_new_1',
       email: 'newpartner@firststore.in',
+      emailVerified: true,
+      signInProvider: 'google.com',
       name: 'New Partner',
     });
 
@@ -135,6 +137,8 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_invited_picker_1',
       email: 'invited.picker@firststore.in',
+      emailVerified: true,
+      signInProvider: 'password',
     });
 
     const res = await request(app).post('/v1/partner/auth/signup').send({
@@ -169,6 +173,8 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
       uid: 'fb_existing_rider_1',
       email: 'existing.rider@firststore.in',
+      emailVerified: true,
+      signInProvider: 'google.com',
     });
 
     const loginExisting = await request(app)
@@ -190,6 +196,8 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     spy.mockResolvedValueOnce({
       uid: 'fb_new_rider_2',
       email: 'new.rider@firststore.in',
+      emailVerified: true,
+      signInProvider: 'password',
     });
     const riderSignup = await request(app).post('/v1/rider/auth/signup').send({
       idToken: 'mock-firebase-id-token-123456',
@@ -215,6 +223,8 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     spy.mockResolvedValueOnce({
       uid: 'fb_blk_rider',
       email: 'blocked.rider@firststore.in',
+      emailVerified: true,
+      signInProvider: 'google.com',
     });
     const blkLogin = await request(app)
       .post('/v1/rider/auth/firebase')
@@ -227,6 +237,94 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
       .post('/v1/rider/auth/firebase')
       .send({ idToken: 'expired-firebase-id-token-123456' });
     expect(expLogin.status).toBeGreaterThanOrEqual(401);
+
+    spy.mockRestore();
+  });
+
+  it('rejects unverified email on all /auth/firebase and /auth/signup routes', async () => {
+    const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
+      uid: 'fb_unverified_1',
+      email: 'unverified@firststore.in',
+      emailVerified: false,
+      signInProvider: 'password',
+    });
+
+    const cust = await request(app)
+      .post('/v1/customer/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(cust.status).toBe(403);
+
+    const partnerLogin = await request(app)
+      .post('/v1/partner/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(partnerLogin.status).toBe(403);
+
+    const partnerSignup = await request(app).post('/v1/partner/auth/signup').send({
+      idToken: 'mock-firebase-id-token-123456',
+      name: 'Unverified Partner',
+      phone: '9666666699',
+      businessName: 'Test Store',
+      city: 'Jaipur',
+      address: '123 Road, Jaipur',
+      consentGiven: true,
+    });
+    expect(partnerSignup.status).toBe(403);
+
+    const riderLogin = await request(app)
+      .post('/v1/rider/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(riderLogin.status).toBe(403);
+
+    const riderSignup = await request(app).post('/v1/rider/auth/signup').send({
+      idToken: 'mock-firebase-id-token-123456',
+      name: 'Unverified Rider',
+      phone: '9766666699',
+      city: 'Jaipur',
+      vehicleType: 'bike',
+      consentGiven: true,
+    });
+    expect(riderSignup.status).toBe(403);
+
+    spy.mockRestore();
+  });
+
+  it('requires verified Google sign-in and 2FA OTP step for admin /auth/firebase', async () => {
+    const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken');
+
+    // Non-Google provider rejected
+    spy.mockResolvedValueOnce({
+      uid: 'fb_admin_pwd',
+      email: 'fbadmin@firststore.in',
+      emailVerified: true,
+      signInProvider: 'password',
+    });
+    const nonGoogle = await request(app)
+      .post('/v1/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(nonGoogle.status).toBe(403);
+
+    // Verified Google sign-in returns OTP challenge (no immediate accessToken)
+    spy.mockResolvedValueOnce({
+      uid: 'fb_admin_google',
+      email: 'fbadmin@firststore.in',
+      emailVerified: true,
+      signInProvider: 'google.com',
+    });
+    const step1 = await request(app)
+      .post('/v1/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(step1.status).toBe(200);
+    expect(step1.body.requiresTwoStep).toBe(true);
+    expect(step1.body.challengeToken).toBeTruthy();
+    expect(step1.body.accessToken).toBeUndefined();
+
+    // Complete 2FA OTP step
+    const step2 = await request(app)
+      .post('/v1/auth/verify-otp')
+      .send({ challengeToken: step1.body.challengeToken, otp: step1.body.devOtp });
+    expect(step2.status).toBe(200);
+    expect(step2.body.accessToken).toBeTruthy();
+    expect(step2.body.user.email).toBe('fbadmin@firststore.in');
 
     spy.mockRestore();
   });

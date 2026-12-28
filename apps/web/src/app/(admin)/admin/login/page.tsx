@@ -70,12 +70,17 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       const idToken = (await signInWithGoogleFirebase()).idToken;
-      const res = await apiFetch<{ accessToken: string; user: AdminUserProfile }>('/auth/firebase', {
+      const res = await apiFetch<{
+        requiresTwoStep: boolean;
+        challengeToken: string;
+        devOtp?: string;
+      }>('/auth/firebase', {
         method: 'POST',
         body: JSON.stringify({ idToken }),
       });
-      setSession(res.user);
-      router.replace('/admin');
+      setChallengeToken(res.challengeToken);
+      setDevOtpHint(res.devOtp ?? null);
+      setStep('otp');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Firebase Google sign-in failed');
     } finally {

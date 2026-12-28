@@ -8,6 +8,8 @@ import { ApiError, riderFetch } from '@/lib/rider/api';
 import { useRider } from '@/lib/rider/rider-context';
 import {
   mapFirebaseAuthError,
+  refreshVerifiedIdToken,
+  signInWithEmailFirebase,
   signInWithGoogleFirebase,
   signUpWithEmailFirebase,
 } from '@/lib/firebase';
@@ -120,7 +122,25 @@ export default function RiderSignupPage() {
     }
     setBusy(true);
     try {
-      const idToken = await signUpWithEmailFirebase(email, password);
+      const refreshed = await refreshVerifiedIdToken();
+      let idToken = refreshed.emailVerified ? refreshed.idToken : null;
+      if (!idToken) {
+        const created = await signUpWithEmailFirebase(email, password).catch(async (err) => {
+          if ((err as { code?: string })?.code === 'auth/email-already-in-use') {
+            await signInWithEmailFirebase(email, password);
+            const check = await refreshVerifiedIdToken();
+            if (check.emailVerified && check.idToken) {
+              return { idToken: check.idToken, emailVerified: true };
+            }
+          }
+          throw err;
+        });
+        if (!created.emailVerified || !created.idToken) {
+          setError('Verification email sent. Please verify your email in your inbox, then submit again.');
+          return;
+        }
+        idToken = created.idToken;
+      }
       await completeSignup(idToken);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : mapFirebaseAuthError(err));

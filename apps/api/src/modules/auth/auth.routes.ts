@@ -18,7 +18,7 @@ import {
   revokeRefreshToken,
   rotateRefreshToken,
 } from '../../utils/tokens';
-import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 
 const router = Router();
 
@@ -95,17 +95,7 @@ router.post('/login', adminAuthLimiter, validate({ body: loginSchema }), async (
     user.failedLoginAttempts = 0;
     user.lockUntil = undefined;
 
-    // Generate 6-digit OTP for mandatory 2-step verification (PRD 11.3)
-    const otp = !allowDevOtp
-      ? Math.floor(100000 + Math.random() * 900000).toString()
-      : '123456';
-    user.pendingOtp = otp;
-    user.pendingOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    await user.save();
-
-    const challengeToken = jwt.sign({ id: user.id, purpose: '2fa' }, env.JWT_ACCESS_SECRET, {
-      expiresIn: '5m',
-    });
+    const { otp, challengeToken } = await issueAdminOtpChallenge(user);
 
     res.json({
       requiresTwoStep: true,
@@ -235,57 +225,52 @@ router.post('/logout', async (req, res, next) => {
   }
 });
 
+async function issueAdminOtpChallenge(user: InstanceType<typeof AdminUser>) {
+  const otp = !allowDevOtp
+    ? Math.floor(100000 + Math.random() * 900000).toString()
+    : '123456';
+  user.pendingOtp = otp;
+  user.pendingOtpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  await user.save();
+
+  const challengeToken = jwt.sign({ id: user.id, purpose: '2fa' }, env.JWT_ACCESS_SECRET, {
+    expiresIn: '5m',
+  });
+  return { otp, challengeToken };
+}
+
 router.post(
   '/firebase',
+  adminAuthLimiter,
   validate({ body: z.object({ idToken: z.string().min(20) }) }),
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb, { requireGoogle: true });
       const user = fb.email
         ? await AdminUser.findOne({ email: fb.email })
-        : fb.phone
-        ? await AdminUser.findOne({ phone: fb.phone })
         : null;
 
       if (!user || user.status === 'deactivated') {
-        return next(Errors.forbidden('No active Admin account matches this Firebase user'));
+        return next(Errors.forbidden('No active Admin account matches this Google account'));
       }
 
-      user.lastLoginAt = new Date();
-      if (user.status === 'invited') user.status = 'active';
-      await user.save();
+      const { otp, challengeToken } = await issueAdminOtpChallenge(user);
 
       await recordAudit({
         actorId: user.id,
         actorName: user.name,
         actorRole: user.role,
-        event: 'login_success_firebase',
+        event: 'login_google_otp_sent',
         objectType: 'AdminUser',
         objectId: user.id,
         req,
       });
 
-      const tokens = await issueTokenPair(user.id, 'admin', {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        assignedRegions: user.assignedRegions,
-      });
-
-      setRoleAuthCookies(res, 'admin', tokens);
       res.json({
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        user: {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          phone: user.phone,
-          role: user.role,
-          assignedRegions: user.assignedRegions,
-          mustChangePassword: user.mustChangePassword,
-        },
+        requiresTwoStep: true,
+        challengeToken,
+        ...(allowDevOtp ? { devOtp: otp } : {}),
       });
     } catch (err) {
       next(err);

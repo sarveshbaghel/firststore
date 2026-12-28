@@ -25,6 +25,7 @@ import { ApiError, partnerFetch } from '@/lib/partner/api';
 import { PartnerStaff, usePartner } from '@/lib/partner/partner-context';
 import {
   mapFirebaseAuthError,
+  refreshVerifiedIdToken,
   signInWithEmailFirebase,
   signInWithGoogleFirebase,
   signUpWithEmailFirebase,
@@ -341,7 +342,30 @@ export default function PartnerLoginPage() {
     }
     setBusy(true);
     try {
-      const idToken = googleIdToken || (await signUpWithEmailFirebase(email, password));
+      let idToken = googleIdToken;
+      if (!idToken) {
+        const refreshed = await refreshVerifiedIdToken();
+        if (refreshed.emailVerified && refreshed.idToken) {
+          idToken = refreshed.idToken;
+        } else {
+          const created = await signUpWithEmailFirebase(email, password).catch(async (err) => {
+            if ((err as { code?: string })?.code === 'auth/email-already-in-use') {
+              const signedInToken = await signInWithEmailFirebase(email, password);
+              const check = await refreshVerifiedIdToken();
+              if (check.emailVerified && check.idToken) {
+                return { idToken: check.idToken, emailVerified: true };
+              }
+              void signedInToken;
+            }
+            throw err;
+          });
+          if (!created.emailVerified || !created.idToken) {
+            setInfoMsg('Verification email sent. Please verify your email in your inbox, then click Submit again.');
+            return;
+          }
+          idToken = created.idToken;
+        }
+      }
       await submitSignup(idToken);
     } catch (err) {
       handleApiError(err);

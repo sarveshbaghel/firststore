@@ -12,7 +12,7 @@ import { idempotencyGuard } from '../../middleware/idempotency';
 import { validate } from '../../middleware/validate';
 import { encryptSensitive } from '../../utils/crypto';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
 import { withTransaction } from '../../utils/dbTx';
 import { Order } from '../../models/Order';
 import { Rider } from '../../models/Rider';
@@ -276,6 +276,7 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb);
       const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }];
       if (fb.email) orClauses.push({ email: fb.email });
       if (fb.phone) orClauses.push({ phone: fb.phone });
@@ -344,6 +345,7 @@ router.post(
   async (req, res, next) => {
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
+      assertVerifiedFirebaseEmail(fb);
       const verifiedPhone = fb.phone || req.body.phone;
       const orClauses: Record<string, unknown>[] = [{ firebaseUid: fb.uid }, { phone: verifiedPhone }];
       if (fb.email) orClauses.push({ email: fb.email });

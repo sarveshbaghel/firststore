@@ -1,5 +1,6 @@
 package `in`.firststore.mobile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ fun PartnerApp(session: RoleSession, onHome: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     if (!signedIn) {
+        BackHandler { onHome() }
         Scaffold(
             containerColor = FirstStoreColors.Background,
             topBar = {
@@ -58,6 +60,10 @@ fun PartnerApp(session: RoleSession, onHome: () -> Unit) {
     var summary by remember { mutableStateOf<JsonObject?>(null) }
 
     val stores = staff?.getAsJsonArray("stores")?.map { it.asJsonObject } ?: emptyList()
+
+    BackHandler {
+        if (tab != 0) tab = 0 else onHome()
+    }
     val activeStore = stores.firstOrNull { (it.get("_id")?.asString ?: "") == selectedStoreId } ?: stores.firstOrNull()
     val storeId = activeStore?.get("_id")?.asString ?: ""
 

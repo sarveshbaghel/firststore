@@ -7,6 +7,7 @@ import android.content.Intent
 import android.location.*
 import android.os.Bundle
 import android.os.IBinder
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -45,6 +46,7 @@ fun MainActivity.RiderApp(session: RoleSession, onHome: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     if (!signedIn) {
+        BackHandler { onHome() }
         Scaffold(
             containerColor = FirstStoreColors.Background,
             topBar = {
@@ -91,6 +93,10 @@ fun MainActivity.RiderApp(session: RoleSession, onHome: () -> Unit) {
     }
 
     val isOnline = rider?.get("isOnline")?.asBoolean ?: false
+
+    BackHandler {
+        if (tab != 0) tab = 0 else onHome()
+    }
 
     Scaffold(
         containerColor = FirstStoreColors.Background,

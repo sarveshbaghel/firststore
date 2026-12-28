@@ -1,5 +1,6 @@
 package `in`.firststore.mobile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -145,6 +146,14 @@ fun CustomerApp(session: RoleSession, onHome: () -> Unit) {
     }
 
     val totalCartCount = cart.values.sumOf { it.qty }
+
+    BackHandler {
+        when {
+            tab == 2 && selectedOrderId != null -> selectedOrderId = null
+            tab != 0 -> tab = 0
+            else -> onHome()
+        }
+    }
 
     Scaffold(
         containerColor = FirstStoreColors.Background,

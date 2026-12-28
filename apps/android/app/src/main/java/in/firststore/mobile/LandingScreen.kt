@@ -73,16 +73,32 @@ fun LandingScreen(onNavigate: (AppPortal) -> Unit) {
                 .background(FirstStoreColors.DarkGreen),
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                val step = 28.dp.toPx()
-                val gridColor = Color(0xFF10B981).copy(alpha = 0.08f)
+                // Soft green glow on the right / behind the laptop, matching the website
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF1F7A4D).copy(alpha = 0.42f),
+                            Color(0xFF10B981).copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.82f, size.height * 0.42f),
+                        radius = size.width * 0.78f,
+                    ),
+                    center = Offset(size.width * 0.82f, size.height * 0.42f),
+                    radius = size.width * 0.78f,
+                )
+                // Faint square gridlines behind text and laptop
+                val step = 34.dp.toPx()
+                val stroke = 1.dp.toPx()
+                val gridColor = Color.White.copy(alpha = 0.06f)
                 var x = 0f
                 while (x <= size.width) {
-                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                    drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
                     x += step
                 }
                 var y = 0f
                 while (y <= size.height) {
-                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                    drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
                     y += step
                 }
             }

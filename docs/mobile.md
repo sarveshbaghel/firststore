@@ -1,10 +1,16 @@
 # Native client setup
 
-Open apps/android in Android Studio with JDK 17, Gradle 8.13 and Android SDK 36. Register in.firststore.mobile.customer and in.firststore.mobile.rider with the firststore-f2a00 Firebase project and add the signing SHA-1 and SHA-256 fingerprints. Place the multi-client google-services.json in app/ before building. Without it, Firebase sign-in is unavailable. Enable email/password sign-in and use an existing linked account. Run ./gradlew assembleDebug -PfirstStoreOrigin=https://your-host.example from apps/android. Supply a reachable HTTPS host. Each debug assembly moves its APK to the repository root, replacing `app-customer-debug.apk` or `app-rider-debug.apk`. Run `./gradlew assembleDebug` to refresh both files.
+Open apps/android in Android Studio with JDK 17, Gradle 8.13 and Android SDK 36. Register the single unified app `in.firststore.mobile` with the `firststore-f2a00` Firebase project and add the signing SHA-1 and SHA-256 fingerprints. Place `google-services.json` in `app/` before building. Without it, Firebase sign-in is unavailable. Enable email/password sign-in and use an existing linked account.
+
+The default Gradle origin is `https://firststore.cv`. Override it with `./gradlew assembleDebug -PfirstStoreOrigin=https://your-host.example` from `apps/android`. Running `./gradlew assembleDebug` builds one unified APK and moves it to the repository root as `firststore-debug.apk`.
 
 For local signing fingerprints run `./gradlew :app:signingReport`. Each machine may have a different debug certificate. Always verify the signing identity before adding it to Firebase. Configure release signing independently.
 
-These are initial native clients for sign-in, account lookup, order events and rider GPS. Start sharing only while on duty. Use Stop sharing before ending a shift. The web portals provide checkout, dispatch actions and settlement workflows.
+Inside the unified app (matching the website's portal structure, with independent encrypted sessions per role):
+- **Landing**: Dark-green hero with quick navigation to Customer Shop, Partner Store, and Rider Delivery.
+- **Customer**: Store home, category filters, product search, cart with coupons and tips, COD checkout, saved addresses, order history, cancellation, and live Socket.IO order tracking.
+- **Partner**: Shift and store status controls, order accept/reject/item picking/packing with handover code, inventory stock-in/availability toggles, new product listing, and earnings summary.
+- **Rider**: Online/offline duty toggle, foreground GPS tracking (`TrackingService`) + OpenStreetMap view, live delivery offers (accept/reject), step-by-step pickup/handover/geofence/delivery OTP flow, earnings, and COD ledger/deposit recording.
 
 ## JSON over HTTPS
 

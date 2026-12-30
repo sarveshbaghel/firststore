@@ -1,0 +1,152 @@
+{
+  "sampleRate": 48000,
+  "thresholdRMS": 0.01,
+  "windowMs": 10,
+  "cues": [
+    {
+      "cue": 1,
+      "times": "00:00:04.480 --> 00:00:07.650",
+      "firstEnergyOffsetMs": 130,
+      "lastEnergyGapMs": 240
+    },
+    {
+      "cue": 2,
+      "times": "00:00:07.910 --> 00:00:10.740",
+      "firstEnergyOffsetMs": 90,
+      "lastEnergyGapMs": 100
+    },
+    {
+      "cue": 3,
+      "times": "00:00:10.980 --> 00:00:13.460",
+      "firstEnergyOffsetMs": 120,
+      "lastEnergyGapMs": 300
+    },
+    {
+      "cue": 4,
+      "times": "00:00:14.000 --> 00:00:17.320",
+      "firstEnergyOffsetMs": 160,
+      "lastEnergyGapMs": 0
+    },
+    {
+      "cue": 5,
+      "times": "00:00:17.320 --> 00:00:20.080",
+      "firstEnergyOffsetMs": 0,
+      "lastEnergyGapMs": 0
+    },
+    {
+      "cue": 6,
+      "times": "00:00:22.720 --> 00:00:25.300",
+      "firstEnergyOffsetMs": 110,
+      "lastEnergyGapMs": 230
+    },
+    {
+      "cue": 7,
+      "times": "00:00:25.470 --> 00:00:29.760",
+      "firstEnergyOffsetMs": 100,
+      "lastEnergyGapMs": 100
+    },
+    {
+      "cue": 8,
+      "times": "00:00:30.640 --> 00:00:33.910",
+      "firstEnergyOffsetMs": 110,
+      "lastEnergyGapMs": 240
+    },
+    {
+      "cue": 9,
+      "times": "00:00:34.220 --> 00:00:37.740",
+      "firstEnergyOffsetMs": 210,
+      "lastEnergyGapMs": 200
+    },
+    {
+      "cue": 10,
+      "times": "00:00:38.420 --> 00:00:41.360",
+      "firstEnergyOffsetMs": 120,
+      "lastEnergyGapMs": 20
+    },
+    {
+      "cue": 11,
+      "times": "00:00:41.770 --> 00:00:44.610",
+      "firstEnergyOffsetMs": 220,
+      "lastEnergyGapMs": 150
+    },
+    {
+      "cue": 12,
+      "times": "00:00:45.230 --> 00:00:49.570",
+      "firstEnergyOffsetMs": 220,
+      "lastEnergyGapMs": 260
+    },
+    {
+      "cue": 13,
+      "times": "00:00:50.000 --> 00:00:53.850",
+      "firstEnergyOffsetMs": 170,
+      "lastEnergyGapMs": 260
+    },
+    {
+      "cue": 14,
+      "times": "00:00:54.420 --> 00:00:58.700",
+      "firstEnergyOffsetMs": 160,
+      "lastEnergyGapMs": 240
+    },
+    {
+      "cue": 15,
+      "times": "00:00:58.900 --> 00:01:02.640",
+      "firstEnergyOffsetMs": 180,
+      "lastEnergyGapMs": 210
+    },
+    {
+      "cue": 16,
+      "times": "00:01:03.150 --> 00:01:06.980",
+      "firstEnergyOffsetMs": 170,
+      "lastEnergyGapMs": 600
+    },
+    {
+      "cue": 17,
+      "times": "00:01:07.450 --> 00:01:11.650",
+      "firstEnergyOffsetMs": 200,
+      "lastEnergyGapMs": 310
+    },
+    {
+      "cue": 18,
+      "times": "00:01:13.100 --> 00:01:15.970",
+      "firstEnergyOffsetMs": 150,
+      "lastEnergyGapMs": 320
+    },
+    {
+      "cue": 19,
+      "times": "00:01:16.340 --> 00:01:20.460",
+      "firstEnergyOffsetMs": 110,
+      "lastEnergyGapMs": 350
+    },
+    {
+      "cue": 20,
+      "times": "00:01:21.020 --> 00:01:25.430",
+      "firstEnergyOffsetMs": 180,
+      "lastEnergyGapMs": 250
+    },
+    {
+      "cue": 21,
+      "times": "00:01:27.660 --> 00:01:29.610",
+      "firstEnergyOffsetMs": 140,
+      "lastEnergyGapMs": 280
+    },
+    {
+      "cue": 22,
+      "times": "00:01:30.600 --> 00:01:33.660",
+      "firstEnergyOffsetMs": 190,
+      "lastEnergyGapMs": 790
+    },
+    {
+      "cue": 23,
+      "times": "00:01:34.480 --> 00:01:37.550",
+      "firstEnergyOffsetMs": 90,
+      "lastEnergyGapMs": 70
+    },
+    {
+      "cue": 24,
+      "times": "00:01:38.040 --> 00:01:41.660",
+      "firstEnergyOffsetMs": 380,
+      "lastEnergyGapMs": 430
+    }
+  ],
+  "energyOutsideCues60msOrMore": []
+}

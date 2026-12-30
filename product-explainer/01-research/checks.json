@@ -1,0 +1,62 @@
+{
+  "FirstStore-vertical.mp4": {
+    "width": 1080,
+    "height": 1920,
+    "frames": "3060",
+    "rate": "30",
+    "codec": "h264",
+    "audio": "aac",
+    "seconds": 102,
+    "peakDB": -3.57,
+    "rmsDB": -21.59,
+    "bytes": 12386846
+  },
+  "FirstStore.mp4": {
+    "width": 1920,
+    "height": 1080,
+    "frames": "3060",
+    "rate": "30",
+    "codec": "h264",
+    "audio": "aac",
+    "seconds": 102,
+    "peakDB": -3.57,
+    "rmsDB": -21.59,
+    "bytes": 24885281
+  },
+  "FirstStore-30s.mp4": {
+    "width": 1920,
+    "height": 1080,
+    "frames": "900",
+    "rate": "30",
+    "codec": "h264",
+    "audio": "aac",
+    "seconds": 30,
+    "peakDB": -4.04,
+    "rmsDB": -21.23,
+    "bytes": 6999678
+  },
+  "FirstStore-clean.mp4": {
+    "width": 1920,
+    "height": 1080,
+    "frames": "3060",
+    "rate": "30",
+    "codec": "h264",
+    "audio": "aac",
+    "seconds": 102,
+    "peakDB": -3.57,
+    "rmsDB": -21.59,
+    "bytes": 24552927
+  },
+  "FirstStore-4K.mp4": {
+    "width": 3840,
+    "height": 2160,
+    "frames": "3060",
+    "rate": "30",
+    "codec": "h264",
+    "audio": "aac",
+    "seconds": 102,
+    "peakDB": -3.57,
+    "rmsDB": -21.59,
+    "bytes": 265294227
+  }
+}

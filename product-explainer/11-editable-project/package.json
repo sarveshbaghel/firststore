@@ -1,0 +1,23 @@
+{
+  "name": "firststore-chai-for-friends",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.17"
+  },
+  "scripts": {
+    "prepareMedia": "node decode.cjs && node audio.cjs",
+    "main": "node --expose-gc render.cjs main",
+    "clean": "node --expose-gc render.cjs clean",
+    "portrait": "node --expose-gc render.cjs vertical",
+    "uhd": "node --expose-gc render.cjs 4k",
+    "promo": "node short.cjs",
+    "check": "node captions.cjs && node verify.cjs && node storyboard.cjs"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/win32-x64": "4.1.0",
+    "@ffprobe-installer/win32-x64": "5.1.0",
+    "@napi-rs/canvas": "0.1.80",
+    "sharp": "0.35.6"
+  }
+}

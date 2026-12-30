@@ -10,7 +10,7 @@ const CERT_URL =
 let cachedCerts: Record<string, string> = {};
 let certsExpireAt = 0;
 
-function getFirebaseAdminApp(): App | null {
+export function getFirebaseAdminApp(): App | null {
   const apps = getApps();
   if (apps.length > 0) return apps[0]!;
   const saJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
@@ -26,6 +26,17 @@ function getFirebaseAdminApp(): App | null {
     }
   }
   return null;
+}
+
+export async function deleteFirebaseUserByUid(uid?: string): Promise<void> {
+  if (!uid) return;
+  const fbApp = getFirebaseAdminApp();
+  if (!fbApp) return;
+  try {
+    await getAuth(fbApp).deleteUser(uid);
+  } catch {
+    // Ignore if user already removed or Firebase Admin not configured for deletion
+  }
 }
 
 async function getFirebasePublicCerts(): Promise<Record<string, string>> {

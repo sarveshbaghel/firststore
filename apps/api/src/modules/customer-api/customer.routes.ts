@@ -25,7 +25,10 @@ import { requireCustomerAuth } from '../../middleware/auth';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { getIO } from '../../realtime/socket';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, deleteFirebaseUserByUid, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { RefreshToken } from '../../models/RefreshToken';
+import { DeviceToken } from '../../models/DeviceToken';
+import { registerDeviceToken, unregisterDeviceToken, sendPushToStorePartners } from '../../services/pushNotifications';
 import { withTransaction } from '../../utils/dbTx';
 import { paymentProvider } from '../../services/paymentProvider';
 import { storageProvider } from '../../services/storageProvider';
@@ -110,11 +113,13 @@ router.post(
     try {
       const fb = await verifyFirebaseIdToken(req.body.idToken);
       assertVerifiedFirebaseEmail(fb);
-      let customer = fb.phone
-        ? await Customer.findOne({ phone: fb.phone })
-        : fb.email
-        ? await Customer.findOne({ email: fb.email })
-        : null;
+      let customer = await Customer.findOne({ firebaseUid: fb.uid });
+      if (!customer && fb.phone) {
+        customer = await Customer.findOne({ phone: fb.phone });
+      }
+      if (!customer && fb.email) {
+        customer = await Customer.findOne({ email: fb.email });
+      }
 
       if (!customer) {
         const fallbackPhone = fb.phone || `99${Date.now().toString().slice(-8)}`;
@@ -122,9 +127,13 @@ router.post(
           name: fb.name || 'FirstStore Customer',
           phone: fallbackPhone,
           email: fb.email,
+          firebaseUid: fb.uid,
           city: 'Jaipur',
           referralCode: `FS${fallbackPhone.slice(-6)}`,
         });
+      } else if (!customer.firebaseUid) {
+        customer.firebaseUid = fb.uid;
+        await customer.save();
       }
 
       if (customer.isBlocked) {
@@ -375,13 +384,30 @@ router.post('/delete-account', requireCustomerAuth, async (req, res, next) => {
       return next(Errors.badRequest('Cannot delete account while an order is open'));
     }
 
+    const existingCustomer = await Customer.findById(req.customer!.id).select('firebaseUid').lean();
+
     await Customer.findByIdAndUpdate(req.customer!.id, {
-      name: 'Deleted User',
-      email: undefined,
-      isAnonymised: true,
-      addresses: [],
+      $set: {
+        name: 'Deleted User',
+        isAnonymised: true,
+        addresses: [],
+      },
+      $unset: {
+        phone: 1,
+        email: 1,
+        firebaseUid: 1,
+        pendingOtp: 1,
+        pendingOtpExpiresAt: 1,
+      },
     });
 
+    await Promise.all([
+      RefreshToken.deleteMany({ subjectId: req.customer!.id, subjectType: 'customer' }),
+      DeviceToken.deleteMany({ subjectId: req.customer!.id, subjectType: 'customer' }),
+      deleteFirebaseUserByUid(existingCustomer?.firebaseUid),
+    ]);
+
+    clearRoleAuthCookies(res, 'customer');
     res.json({ deleted: true });
   } catch (err) {
     next(err);
@@ -929,6 +955,11 @@ router.post(
 
       getIO()?.to('admin').emit('order:created', { orderId: order.id, orderNumber });
       getIO()?.to(`store:${store.id}`).emit('order:new', { order });
+      sendPushToStorePartners(store.id, {
+        title: `New order #${orderNumber}`,
+        body: `₹${order.bill.grandTotal} • ${order.items.length} item(s)`,
+        orderId: order.id,
+      }).catch(() => {});
 
       res.status(201).json({ order });
     } catch (err) {
@@ -955,7 +986,7 @@ router.get('/orders', requireCustomerAuth, async (req, res, next) => {
 router.get('/orders/:id', requireCustomerAuth, async (req, res, next) => {
   try {
     const order = await Order.findOne({ _id: req.params.id, customerId: req.customer!.id })
-      .populate('storeId', 'name code city address')
+      .populate('storeId', 'name code city address location')
       .populate('riderId', 'name phone rating vehicleNumber location')
       .lean();
     if (!order) return next(Errors.notFound('Order'));
@@ -1418,5 +1449,34 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/device-token',
+  requireCustomerAuth,
+  validate({
+    body: z.object({
+      token: z.string().min(10).max(512),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      await registerDeviceToken(req.customer!.id, 'customer', req.body.token, req.body.platform ?? 'android');
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/device-token', requireCustomerAuth, async (req, res, next) => {
+  try {
+    const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+    await unregisterDeviceToken(req.customer!.id, 'customer', token);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

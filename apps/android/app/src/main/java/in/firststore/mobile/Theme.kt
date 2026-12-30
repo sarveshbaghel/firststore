@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -189,6 +191,9 @@ fun FirstStoreInput(
     trailingIcon: (@Composable () -> Unit)? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    errorText: String? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -198,6 +203,12 @@ fun FirstStoreInput(
         trailingIcon = trailingIcon,
         visualTransformation = visualTransformation,
         singleLine = singleLine,
+        isError = !errorText.isNullOrBlank(),
+        supportingText = if (!errorText.isNullOrBlank()) {
+            { Text(errorText, color = FirstStoreColors.Error) }
+        } else null,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         shape = FirstStoreShapes.Input,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = FirstStoreColors.Primary,
@@ -324,20 +335,41 @@ fun EmptyState(
 }
 
 @Composable
-fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
+fun ErrorBanner(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(FirstStoreShapes.Input)
             .background(FirstStoreColors.ErrorBg)
             .border(1.dp, FirstStoreColors.Error.copy(alpha = 0.25f), FirstStoreShapes.Input)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = FirstStoreColors.Error, modifier = Modifier.size(18.dp))
-        Text(message, style = MaterialTheme.typography.bodySmall, color = FirstStoreColors.Error)
+        Text(message, style = MaterialTheme.typography.bodySmall, color = FirstStoreColors.Error, modifier = Modifier.weight(1f))
+        if (onRetry != null) {
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                Text("Retry", color = FirstStoreColors.Error, fontWeight = FontWeight.Bold)
+            }
+        }
     }
+}
+
+@Composable
+fun ErrorState(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    EmptyState(
+        title = "Something went wrong",
+        subtitle = message,
+        icon = Icons.Outlined.WifiOff,
+        actionText = "Retry",
+        onAction = onRetry,
+        modifier = modifier,
+    )
 }
 
 fun resolveMediaUrl(raw: String?): String? {

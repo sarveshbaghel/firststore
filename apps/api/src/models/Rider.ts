@@ -59,7 +59,7 @@ const riderSchema = new Schema<IRider>(
   {
     riderCode: { type: String, required: true, unique: true },
     name: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, unique: true, trim: true },
+    phone: { type: String, unique: true, sparse: true, trim: true },
     email: { type: String, lowercase: true, trim: true, unique: true, sparse: true },
     firebaseUid: { type: String, unique: true, sparse: true },
     city: { type: String, required: true, trim: true, index: true },

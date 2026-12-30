@@ -27,7 +27,10 @@ import { getIO } from '../../realtime/socket';
 import { dispatchOrderToNextRider } from '../../services/riderDispatch';
 import { notificationService } from '../../services/notificationService';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, deleteFirebaseUserByUid, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { RefreshToken } from '../../models/RefreshToken';
+import { DeviceToken } from '../../models/DeviceToken';
+import { registerDeviceToken, unregisterDeviceToken, sendPushToCustomer } from '../../services/pushNotifications';
 
 const router = Router();
 const partnerAuthLimiter = rateLimit({
@@ -537,6 +540,14 @@ router.post(
 
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'packing' });
       getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packing' });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} is being packed`,
+          body: 'Store has accepted and started packing your order.',
+          orderId: order.id,
+          status: 'packing',
+        }).catch(() => {});
+      }
 
       res.json({ order });
     } catch (err) {
@@ -577,6 +588,14 @@ router.post(
       }
 
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'cancelled_by_store' });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} cancelled`,
+          body: 'The store could not fulfil this order.',
+          orderId: order.id,
+          status: 'cancelled_by_store',
+        }).catch(() => {});
+      }
       res.json({ order });
     } catch (err) {
       next(err);
@@ -672,6 +691,14 @@ router.post('/orders/:orderId/pack', requirePartnerAuth, async (req, res, next) 
 
     getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'packed' });
     getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'packed' });
+    if (order.customerId) {
+      sendPushToCustomer(order.customerId.toString(), {
+        title: `Order #${order.orderNumber} packed`,
+        body: 'Looking for a delivery rider nearby.',
+        orderId: order.id,
+        status: 'packed',
+      }).catch(() => {});
+    }
     dispatchOrderToNextRider(order.id).catch((err) => console.error('Dispatch error:', err));
 
     res.json({ order, separateBagsRequired: hasFood && hasNonFood });
@@ -702,6 +729,14 @@ router.post(
       await order.save();
 
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'picked_up' });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} picked up`,
+          body: 'Your order is on the way.',
+          orderId: order.id,
+          status: 'picked_up',
+        }).catch(() => {});
+      }
       res.json({ order });
     } catch (err) {
       next(err);
@@ -1319,5 +1354,82 @@ router.post(
     }
   }
 );
+
+router.post(
+  '/device-token',
+  requirePartnerAuth,
+  validate({
+    body: z.object({
+      token: z.string().min(10).max(512),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      await registerDeviceToken(req.partner!.id, 'partner', req.body.token, req.body.platform ?? 'android');
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/device-token', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+    await unregisterDeviceToken(req.partner!.id, 'partner', token);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/delete-account', requirePartnerAuth, async (req, res, next) => {
+  try {
+    const staff = await StaffUser.findById(req.partner!.id);
+    if (!staff) return next(Errors.notFound('Partner'));
+
+    if (staff.onDuty) {
+      return next(Errors.badRequest('End your active shift before deleting your account'));
+    }
+
+    const openOrder = await Order.findOne({
+      storeId: { $in: staff.storeIds },
+      status: {
+        $in: ['placed', 'accepted_by_store', 'packing', 'packed', 'rider_assigned', 'picked_up', 'out_for_delivery'],
+      },
+    });
+    if (openOrder) {
+      return next(Errors.badRequest('Cannot delete account while store orders are open'));
+    }
+
+    const firebaseUid = staff.firebaseUid;
+    await StaffUser.findByIdAndUpdate(staff.id, {
+      $set: {
+        name: 'Deleted Partner',
+        isActive: false,
+        onDuty: false,
+      },
+      $unset: {
+        phone: 1,
+        email: 1,
+        firebaseUid: 1,
+        pendingOtp: 1,
+        pendingOtpExpiresAt: 1,
+      },
+    });
+
+    await Promise.all([
+      RefreshToken.deleteMany({ subjectId: staff.id, subjectType: 'partner' }),
+      DeviceToken.deleteMany({ subjectId: staff.id, subjectType: 'partner' }),
+      deleteFirebaseUserByUid(firebaseUid),
+    ]);
+
+    clearRoleAuthCookies(res, 'partner');
+    res.json({ deleted: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

@@ -2,8 +2,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ICustomer extends Document {
   name: string;
-  phone: string;
+  phone?: string;
   email?: string;
+  firebaseUid?: string;
   city: string;
   walletBalance: number;
   isBlocked: boolean;
@@ -49,8 +50,9 @@ export interface ICustomer extends Document {
 const customerSchema = new Schema<ICustomer>(
   {
     name: { type: String, required: true, trim: true },
-    phone: { type: String, required: true, unique: true, trim: true },
+    phone: { type: String, unique: true, sparse: true, trim: true },
     email: { type: String, lowercase: true, trim: true },
+    firebaseUid: { type: String, unique: true, sparse: true },
     city: { type: String, default: 'Jaipur', trim: true, index: true },
     walletBalance: { type: Number, default: 0, min: 0 },
     isBlocked: { type: Boolean, default: false },

@@ -18,6 +18,7 @@ import { Errors } from '../../utils/errors';
 import { escapeRegex } from '../../utils/sanitize';
 import { recordAudit } from '../../utils/audit';
 import { getIO } from '../../realtime/socket';
+import { sendPushToCustomer, sendPushToStorePartners } from '../../services/pushNotifications';
 
 const router = Router();
 
@@ -188,6 +189,11 @@ router.post('/', idempotencyGuard, validate({ body: createOrderSchema }), async 
 
     getIO()?.to('admin').emit('order:created', { orderId: order.id, orderNumber, storeId: store.id });
     getIO()?.to(`store:${store.id}`).emit('order:new', { order });
+    sendPushToStorePartners(store.id, {
+      title: `New order #${orderNumber}`,
+      body: `₹${order.bill.grandTotal} • ${order.items.length} item(s)`,
+      orderId: order.id,
+    }).catch(() => {});
 
     res.status(201).json({ order });
   } catch (err) {
@@ -247,6 +253,14 @@ router.patch(
 
       getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: nextStatus });
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: nextStatus });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} update`,
+          body: `Status: ${nextStatus.replace(/_/g, ' ')}`,
+          orderId: order.id,
+          status: nextStatus,
+        }).catch(() => {});
+      }
 
       res.json({ order });
     } catch (err) {

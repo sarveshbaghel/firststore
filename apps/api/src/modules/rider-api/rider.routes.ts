@@ -10,9 +10,12 @@ import { env } from '../../config/env';
 import { requireRiderAuth } from '../../middleware/auth';
 import { idempotencyGuard } from '../../middleware/idempotency';
 import { validate } from '../../middleware/validate';
-import { encryptSensitive } from '../../utils/crypto';
+import { decryptSensitive, encryptSensitive } from '../../utils/crypto';
 import { issueTokenPair, revokeRefreshToken, rotateRefreshToken } from '../../utils/tokens';
-import { assertVerifiedFirebaseEmail, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { assertVerifiedFirebaseEmail, deleteFirebaseUserByUid, verifyFirebaseIdToken } from '../../utils/firebaseAuth';
+import { RefreshToken } from '../../models/RefreshToken';
+import { DeviceToken } from '../../models/DeviceToken';
+import { registerDeviceToken, unregisterDeviceToken, sendPushToCustomer } from '../../services/pushNotifications';
 import { withTransaction } from '../../utils/dbTx';
 import { Order } from '../../models/Order';
 import { Rider } from '../../models/Rider';
@@ -55,7 +58,8 @@ function hashOtp(otp: string): string {
 
 function maskAccount(acc?: string): string | undefined {
   if (!acc) return undefined;
-  return acc.length <= 4 ? '****' : `****${acc.slice(-4)}`;
+  const plain = decryptSensitive(acc);
+  return plain.length <= 4 ? '****' : `****${plain.slice(-4)}`;
 }
 
 function getISTBounds(range: 'today' | 'week' | 'month'): Date {
@@ -440,27 +444,28 @@ router.post(
       const rider = await Rider.findById(req.rider!.id);
       if (!rider) return next(Errors.notFound('Rider'));
 
-      // Validate uploaded data-URLs or URLs (MIME & max 5MB)
+      // Validate uploaded data-URLs or URLs (MIME, max 5MB, and reject tiny/blank placeholders)
       for (const doc of req.body.documents) {
         if (doc.url.startsWith('data:')) {
-          const match = /^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,/i.test(doc.url);
+          const match = /^data:(image\/(jpeg|jpg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/i.exec(doc.url);
           if (!match) {
             return next(Errors.badRequest('This file type is not supported. Use JPG, PNG, or PDF.'));
           }
-          const sizeBytes = Math.ceil((doc.url.length * 3) / 4);
+          const b64 = match[3] || '';
+          const sizeBytes = Math.ceil((b64.length * 3) / 4);
+          if (sizeBytes < 256) {
+            return next(Errors.badRequest(`Please upload a real document image for ${doc.type.replace('_', ' ')}.`));
+          }
           if (sizeBytes > 5 * 1024 * 1024) {
             return next(Errors.badRequest('File is too large (max 5 MB).'));
           }
         }
       }
 
-      rider.name = req.body.name;
-      rider.city = req.body.city;
-      rider.vehicleType = req.body.vehicleType;
-      if (req.body.vehicleNumber) rider.vehicleNumber = req.body.vehicleNumber.toUpperCase();
-      if (req.body.bankAccount) rider.bankAccount = encryptSensitive(req.body.bankAccount);
-      if (req.body.bankIfsc) rider.bankIfsc = req.body.bankIfsc;
-      if (req.body.upiId) rider.upiId = req.body.upiId;
+      const requiredDocTypes: Array<'id_proof' | 'driving_licence' | 'vehicle_rc' | 'insurance' | 'selfie'> =
+        req.body.vehicleType === 'bicycle'
+          ? ['id_proof', 'selfie']
+          : ['id_proof', 'driving_licence', 'vehicle_rc', 'insurance', 'selfie'];
 
       // Idempotent merge: only replace missing or rejected docs
       const existingMap = new Map(rider.documents.map((d) => [d.type, d]));
@@ -476,6 +481,26 @@ router.post(
           });
         }
       }
+
+      const missingDocs = requiredDocTypes.filter((dt) => {
+        const entry = existingMap.get(dt);
+        return !entry || !entry.url || entry.status === 'rejected';
+      });
+      if (missingDocs.length > 0) {
+        return next(
+          Errors.badRequest(
+            `Missing required KYC documents: ${missingDocs.map((d) => d.replace('_', ' ')).join(', ')}`
+          )
+        );
+      }
+
+      rider.name = req.body.name;
+      rider.city = req.body.city;
+      rider.vehicleType = req.body.vehicleType;
+      if (req.body.vehicleNumber) rider.vehicleNumber = req.body.vehicleNumber.toUpperCase();
+      if (req.body.bankAccount) rider.bankAccount = encryptSensitive(req.body.bankAccount);
+      if (req.body.bankIfsc) rider.bankIfsc = req.body.bankIfsc;
+      if (req.body.upiId) rider.upiId = req.body.upiId;
       rider.documents = Array.from(existingMap.values()) as typeof rider.documents;
       rider.status = 'under_review';
       rider.statusReason = undefined;
@@ -485,7 +510,13 @@ router.post(
         rider: {
           id: rider.id,
           status: rider.status,
-          documents: rider.documents,
+          documents: rider.documents.map((d) => ({
+            type: d.type,
+            status: d.status,
+            rejectReason: d.rejectReason,
+            expiryDate: d.expiryDate,
+            hasFile: Boolean(d.url),
+          })),
         },
       });
     } catch (err) {
@@ -506,12 +537,17 @@ router.get('/me', requireRiderAuth, async (req, res, next) => {
       { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } },
     ]);
 
+    const approvedSelfie = rider.documents.find((d) => d.type === 'selfie' && d.status === 'approved' && d.url);
+    const photoUrl = approvedSelfie?.url ? decryptSensitive(approvedSelfie.url) : null;
+
     res.json({
       rider: {
         id: rider._id.toString(),
         riderCode: rider.riderCode,
         name: rider.name,
         phone: rider.phone,
+        email: rider.email || null,
+        photoUrl,
         city: rider.city,
         vehicleType: rider.vehicleType,
         vehicleNumber: rider.vehicleNumber,
@@ -531,7 +567,13 @@ router.get('/me', requireRiderAuth, async (req, res, next) => {
           bankIfsc: rider.bankIfsc,
           upiId: rider.upiId,
         },
-        documents: rider.documents,
+        documents: rider.documents.map((d) => ({
+          type: d.type,
+          status: d.status,
+          rejectReason: d.rejectReason,
+          expiryDate: d.expiryDate,
+          hasFile: Boolean(d.url),
+        })),
         locationUpdatedAt: rider.locationUpdatedAt,
         todayStats: {
           earnings: todayEarningsAgg[0]?.total ?? 0,
@@ -543,6 +585,45 @@ router.get('/me', requireRiderAuth, async (req, res, next) => {
     next(err);
   }
 });
+
+router.patch(
+  '/profile',
+  requireRiderAuth,
+  validate({
+    body: z.object({
+      city: z.string().trim().min(2).max(60).optional(),
+      upiId: z.string().trim().max(60).optional(),
+      bankAccount: z.string().trim().min(6).max(24).optional(),
+      bankIfsc: ifscSchema.optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const rider = await Rider.findById(req.rider!.id);
+      if (!rider) return next(Errors.notFound('Rider'));
+
+      if (req.body.city !== undefined) rider.city = req.body.city;
+      if (req.body.upiId !== undefined) rider.upiId = req.body.upiId;
+      if (req.body.bankAccount !== undefined) rider.bankAccount = encryptSensitive(req.body.bankAccount);
+      if (req.body.bankIfsc !== undefined) rider.bankIfsc = req.body.bankIfsc;
+      await rider.save();
+
+      res.json({
+        rider: {
+          id: rider.id,
+          city: rider.city,
+          payout: {
+            bankAccount: maskAccount(rider.bankAccount),
+            bankIfsc: rider.bankIfsc,
+            upiId: rider.upiId,
+          },
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 /**
  * 3.2 Availability & Live GPS
@@ -859,6 +940,14 @@ router.post('/orders/:orderId/accept', requireRiderAuth, async (req, res, next) 
     getIO()?.to(`order:${order.id}`).emit('order:updated', { orderId: order.id, status: 'rider_assigned' });
     getIO()?.to(`store:${order.storeId.toString()}`).emit('order:updated', { orderId: order.id, status: 'rider_assigned' });
     getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'rider_assigned' });
+    if (order.customerId) {
+      sendPushToCustomer(order.customerId.toString(), {
+        title: `Rider assigned for #${order.orderNumber}`,
+        body: `${rider.name} is heading to the store.`,
+        orderId: order.id,
+        status: 'rider_assigned',
+      }).catch(() => {});
+    }
 
     await recordAudit({
       actorId: rider.id,
@@ -982,6 +1071,14 @@ router.post(
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'out_for_delivery' });
       getIO()?.to(`order:${order.id}`).emit('order:updated', { orderId: order.id, status: 'out_for_delivery' });
       getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'out_for_delivery' });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} is out for delivery`,
+          body: `Share delivery OTP ${order.deliveryOtp} on arrival.`,
+          orderId: order.id,
+          status: 'out_for_delivery',
+        }).catch(() => {});
+      }
 
       res.json({ status: order.status });
     } catch (err) {
@@ -1176,6 +1273,14 @@ router.post(
       getIO()?.to(`order:${order.id}`).emit('order:status', { status: 'delivered' });
       getIO()?.to(`order:${order.id}`).emit('order:updated', { orderId: order.id, status: 'delivered' });
       getIO()?.to('admin').emit('order:updated', { orderId: order.id, status: 'delivered' });
+      if (order.customerId) {
+        sendPushToCustomer(order.customerId.toString(), {
+          title: `Order #${order.orderNumber} delivered`,
+          body: 'Thank you for ordering with FirstStore.',
+          orderId: order.id,
+          status: 'delivered',
+        }).catch(() => {});
+      }
 
       await recordAudit({
         actorId: rider.id,
@@ -1461,6 +1566,87 @@ router.get('/demand-heatmap', requireRiderAuth, async (_req, res, next) => {
       activeOrders: s.activeOrderCount || 0,
     }));
     res.json({ zones });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/device-token',
+  requireRiderAuth,
+  validate({
+    body: z.object({
+      token: z.string().min(10).max(512),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      await registerDeviceToken(req.rider!.id, 'rider', req.body.token, req.body.platform ?? 'android');
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.delete('/device-token', requireRiderAuth, async (req, res, next) => {
+  try {
+    const token = typeof req.body?.token === 'string' ? req.body.token : undefined;
+    await unregisterDeviceToken(req.rider!.id, 'rider', token);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/delete-account', requireRiderAuth, async (req, res, next) => {
+  try {
+    const rider = await Rider.findById(req.rider!.id);
+    if (!rider) return next(Errors.notFound('Rider'));
+
+    if (rider.isOnline || rider.onDeliveryOrderId) {
+      return next(Errors.badRequest('Go offline and finish any active delivery before deleting your account'));
+    }
+    if ((rider.cashHeld ?? 0) > 0) {
+      return next(Errors.badRequest('Settle your pending COD cash before deleting your account'));
+    }
+
+    const openOrder = await Order.findOne({
+      riderId: rider._id,
+      status: { $in: ['rider_assigned', 'picked_up', 'out_for_delivery'] },
+    });
+    if (openOrder) {
+      return next(Errors.badRequest('Cannot delete account while a delivery is active'));
+    }
+
+    const firebaseUid = rider.firebaseUid;
+    await Rider.findByIdAndUpdate(rider.id, {
+      $set: {
+        name: 'Deleted Rider',
+        isOnline: false,
+        availability: 'offline',
+        status: 'suspended',
+      },
+      $unset: {
+        phone: 1,
+        email: 1,
+        firebaseUid: 1,
+        bankAccount: 1,
+        bankIfsc: 1,
+        upiId: 1,
+        vehicleNumber: 1,
+      },
+    });
+
+    await Promise.all([
+      RefreshToken.deleteMany({ subjectId: rider.id, subjectType: 'rider' }),
+      DeviceToken.deleteMany({ subjectId: rider.id, subjectType: 'rider' }),
+      deleteFirebaseUserByUid(firebaseUid),
+    ]);
+
+    clearRoleAuthCookies(res, 'rider');
+    res.json({ deleted: true });
   } catch (err) {
     next(err);
   }

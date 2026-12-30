@@ -7,6 +7,7 @@ import { Store } from '../models/Store';
 import { AppConfig } from '../models/PlatformSettings';
 import { RiderOffer } from '../models/RiderOps';
 import { getIO } from '../realtime/socket';
+import { sendPushToRider } from './pushNotifications';
 import { AppError } from '../utils/errors';
 
 export const DEFAULT_RIDER_CONFIG = {
@@ -242,6 +243,13 @@ export async function dispatchOrderToNextRider(orderId: string): Promise<{ offer
       payoutEstimate: payout,
       expiresAt: expiresAt.toISOString(),
     });
+
+  sendPushToRider(chosen.rider._id.toString(), {
+    title: `New delivery offer #${order.orderNumber}`,
+    body: `Pickup at ${store.name} • Est. payout ₹${payout}`,
+    orderId: order.id,
+    offerId: offer.id,
+  }).catch(() => {});
 
   return { offered: true };
 }

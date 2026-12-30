@@ -18,11 +18,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.*
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -75,8 +80,15 @@ interface Api {
 data class SocketEvent(val name: String, val payload: String, val ts: Long = System.currentTimeMillis())
 
 class RoleSession(val role: String, private val context: Context) {
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     private val api = Retrofit.Builder()
         .baseUrl(BuildConfig.ORIGIN + "/v1/" + role + "/")
+        .client(httpClient)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
         .create(Api::class.java)
@@ -160,6 +172,8 @@ class RoleSession(val role: String, private val context: Context) {
         return block("Bearer " + requireNotNull(access))
     }
 
+    fun appContext(): Context = context
+
     suspend fun getPublic(path: String): JsonObject = api.getPublic(path)
     suspend fun get(path: String): JsonObject = authorized { api.get(path, it) }
     suspend fun post(path: String, body: JsonElement = JsonObject(), idempotent: Boolean = false): JsonObject =
@@ -171,8 +185,27 @@ class RoleSession(val role: String, private val context: Context) {
     suspend fun profile(): JsonObject = get(if (role == "customer") "profile" else "me")
     suspend fun ping(lat: Double, lng: Double) = authorized { api.ping(it, mapOf("lat" to lat, "lng" to lng)) }
 
+    suspend fun syncFcmToken() {
+        if (!connected.value) return
+        val fcmToken = runCatching {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().token.let { task ->
+                kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+                    task.addOnSuccessListener { if (cont.isActive) cont.resumeWith(Result.success(it)) }
+                    task.addOnFailureListener { if (cont.isActive) cont.resumeWith(Result.failure(it)) }
+                }
+            }
+        }.getOrNull() ?: return
+        runCatching {
+            post("device-token", JsonObject().apply {
+                addProperty("token", fcmToken)
+                addProperty("platform", "android")
+            })
+        }
+    }
+
     suspend fun logout() {
         try {
+            runCatching { authorized { api.delete("device-token", it) } }
             authorized { api.logout(it, refresh) }
         } finally {
             clear()
@@ -212,6 +245,7 @@ class RoleSession(val role: String, private val context: Context) {
             "rider:location",
             "order:offer_expired",
             "rider:arrived_store",
+            "rider:kyc_updated",
             "order:new",
         )
         for (name in events) {
@@ -246,7 +280,28 @@ fun Throwable.apiError(fallback: String = "Request failed"): ApiErrorDetails? {
     return ApiErrorDetails(code(), null, "$fallback (HTTP ${code()})")
 }
 
+fun RoleSession.saveCartJson(json: String) {
+    appContext().getSharedPreferences("firststore_cart", Context.MODE_PRIVATE)
+        .edit()
+        .putString("items", json)
+        .apply()
+}
+
+fun RoleSession.loadCartJson(): String? =
+    appContext().getSharedPreferences("firststore_cart", Context.MODE_PRIVATE)
+        .getString("items", null)
+
 fun Throwable.friendlyMessage(fallback: String = "Request failed"): String {
-    apiError(fallback)?.let { return it.message }
+    if (this is UnknownHostException || this is ConnectException) {
+        return "No internet connection. Check your network and try again."
+    }
+    if (this is SocketTimeoutException) {
+        return "Request timed out. Please try again."
+    }
+    apiError(fallback)?.let { err ->
+        if (err.httpCode == 401) return "Your session expired. Please sign in again."
+        if (err.httpCode >= 500) return "Server is temporarily unavailable. Please try again."
+        return err.message
+    }
     return message?.takeIf { it.isNotBlank() } ?: fallback
 }

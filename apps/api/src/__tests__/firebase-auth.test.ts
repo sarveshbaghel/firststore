@@ -9,6 +9,9 @@ import { Franchise } from '../models/Franchise';
 import { Store } from '../models/Store';
 import { StaffUser } from '../models/StaffUser';
 import { Rider } from '../models/Rider';
+import { Customer } from '../models/Customer';
+import { DeviceToken } from '../models/DeviceToken';
+import { RefreshToken } from '../models/RefreshToken';
 import * as firebaseAuthUtil from '../utils/firebaseAuth';
 
 let mongoServer: MongoMemoryServer;
@@ -325,6 +328,164 @@ describe('Firebase Google & Email Auth for Partner & Rider', () => {
     expect(step2.status).toBe(200);
     expect(step2.body.accessToken).toBeTruthy();
     expect(step2.body.user.email).toBe('fbadmin@firststore.in');
+
+    spy.mockRestore();
+  });
+
+  it('validates rider KYC documents (rejects placeholders and missing docs) and supports PATCH /v1/rider/profile without resetting approved status', async () => {
+    const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken').mockResolvedValue({
+      uid: 'fb_kyc_rider_1',
+      email: 'kyc.rider@firststore.in',
+      emailVerified: true,
+      signInProvider: 'password',
+    });
+
+    const signup = await request(app).post('/v1/rider/auth/signup').send({
+      idToken: 'mock-firebase-id-token-123456',
+      name: 'KYC Rider',
+      phone: '9766666688',
+      city: 'Indore',
+      vehicleType: 'bicycle',
+      consentGiven: true,
+    });
+    expect(signup.status).toBe(201);
+    const token = signup.body.accessToken as string;
+
+    // Placeholder base64 image rejected
+    const placeholderRes = await request(app)
+      .post('/v1/rider/onboarding')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'KYC Rider',
+        city: 'Indore',
+        vehicleType: 'bicycle',
+        documents: [
+          { type: 'id_proof', url: 'data:image/png;base64,iVBORw0KGgo=' },
+          { type: 'selfie', url: 'data:image/png;base64,iVBORw0KGgo=' },
+        ],
+      });
+    expect(placeholderRes.status).toBe(400);
+
+    // Valid real-sized base64 payload for bicycle (id_proof + selfie) succeeds
+    const validImg = `data:image/jpeg;base64,${'A'.repeat(600)}`;
+    const missingForBike = await request(app)
+      .post('/v1/rider/onboarding')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'KYC Rider',
+        city: 'Indore',
+        vehicleType: 'bike',
+        documents: [
+          { type: 'id_proof', url: validImg },
+          { type: 'selfie', url: validImg },
+        ],
+      });
+    expect(missingForBike.status).toBe(400);
+
+    const okOnboarding = await request(app)
+      .post('/v1/rider/onboarding')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'KYC Rider',
+        city: 'Indore',
+        vehicleType: 'bicycle',
+        documents: [
+          { type: 'id_proof', url: validImg },
+          { type: 'selfie', url: validImg },
+        ],
+      });
+    expect(okOnboarding.status).toBe(200);
+    expect(okOnboarding.body.rider.status).toBe('under_review');
+
+    // Approve rider, then PATCH /profile must NOT reset status to under_review
+    await Rider.updateOne({ phone: '9766666688' }, { $set: { status: 'approved' } });
+    const patchProfile = await request(app)
+      .patch('/v1/rider/profile')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ city: 'Bhopal', upiId: 'kyc@upi', bankAccount: '123456789012', bankIfsc: 'HDFC0001234' });
+    expect(patchProfile.status).toBe(200);
+    expect(patchProfile.body.rider.city).toBe('Bhopal');
+    expect(patchProfile.body.rider.payout.bankAccount).toMatch(/\*{4,}9012$/);
+
+    const me = await request(app)
+      .get('/v1/rider/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.rider.status).toBe('approved');
+    expect(me.body.rider.email).toBe('kyc.rider@firststore.in');
+    expect(me.body.rider.documents[0].url).toBeUndefined();
+    expect(me.body.rider.documents[0].hasFile).toBe(true);
+
+    spy.mockRestore();
+  });
+
+  it('registers/removes device tokens and deletes customer/rider/partner accounts cleanly', async () => {
+    const spy = vi.spyOn(firebaseAuthUtil, 'verifyFirebaseIdToken');
+
+    // Customer Firebase login + device token + delete-account
+    spy.mockResolvedValueOnce({
+      uid: 'fb_del_cust',
+      email: 'delcust@firststore.in',
+      phone: '9877777701',
+      emailVerified: true,
+      signInProvider: 'password',
+      name: 'Delete Customer',
+    });
+    const custRes = await request(app)
+      .post('/v1/customer/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(custRes.status).toBe(200);
+    const custToken = custRes.body.accessToken as string;
+    const custId = custRes.body.customer.id as string;
+
+    const regToken = await request(app)
+      .post('/v1/customer/device-token')
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({ token: 'fcm-test-token-customer-12345', platform: 'android' });
+    expect(regToken.status).toBe(200);
+    expect(await DeviceToken.countDocuments({ subjectId: custId, subjectType: 'customer' })).toBe(1);
+
+    const delCust = await request(app)
+      .post('/v1/customer/delete-account')
+      .set('Authorization', `Bearer ${custToken}`);
+    expect(delCust.status).toBe(200);
+    expect(delCust.body.deleted).toBe(true);
+
+    const anonCust = await Customer.findById(custId).lean();
+    expect(anonCust?.isAnonymised).toBe(true);
+    expect(anonCust?.phone).toBeUndefined();
+    expect(anonCust?.firebaseUid).toBeUndefined();
+    expect(await RefreshToken.countDocuments({ subjectId: custId, subjectType: 'customer' })).toBe(0);
+    expect(await DeviceToken.countDocuments({ subjectId: custId, subjectType: 'customer' })).toBe(0);
+
+    // Rider with cashHeld > 0 is blocked from deleting account
+    spy.mockResolvedValueOnce({
+      uid: 'fb_kyc_rider_1',
+      email: 'kyc.rider@firststore.in',
+      emailVerified: true,
+      signInProvider: 'google.com',
+    });
+    const riderLogin = await request(app)
+      .post('/v1/rider/auth/firebase')
+      .send({ idToken: 'mock-firebase-id-token-123456' });
+    expect(riderLogin.status).toBe(200);
+    const riderToken = riderLogin.body.accessToken as string;
+    const riderId = riderLogin.body.rider.id as string;
+
+    await Rider.updateOne({ _id: riderId }, { $set: { cashHeld: 150 } });
+    const blockedRiderDel = await request(app)
+      .post('/v1/rider/delete-account')
+      .set('Authorization', `Bearer ${riderToken}`);
+    expect(blockedRiderDel.status).toBe(400);
+
+    await Rider.updateOne({ _id: riderId }, { $set: { cashHeld: 0, isOnline: false } });
+    const okRiderDel = await request(app)
+      .post('/v1/rider/delete-account')
+      .set('Authorization', `Bearer ${riderToken}`);
+    expect(okRiderDel.status).toBe(200);
+    const anonRider = await Rider.findById(riderId).lean();
+    expect(anonRider?.phone).toBeUndefined();
+    expect(anonRider?.firebaseUid).toBeUndefined();
 
     spy.mockRestore();
   });

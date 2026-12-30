@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">FirstStore</string>
+    <string name="press_again_to_exit">बाहर निकलने के लिए फिर से दबाएं</string>
+    <string name="enable_notifications_title">सूचनाएं चालू करें?</string>
+    <string name="enable_notifications_body">ऑर्डर अपडेट, नए स्टोर ऑर्डर और डिलीवरी ऑफ़र के तुरंत अलर्ट पाएं।</string>
+    <string name="allow">अनुमति दें</string>
+    <string name="not_now">अभी नहीं</string>
+    <string name="sign_in">साइन इन</string>
+    <string name="sign_up">साइन अप</string>
+    <string name="sign_out">साइन आउट</string>
+    <string name="delete_account">खाता हटाएं</string>
+    <string name="cancel">रद्द करें</string>
+    <string name="save">सहेजें</string>
+    <string name="retry">पुनः प्रयास करें</string>
+    <string name="ok">ठीक है</string>
+    <string name="help_and_support">सहायता और समर्थन</string>
+    <string name="privacy_policy">गोपनीयता नीति</string>
+    <string name="edit_profile">प्रोफ़ाइल संपादित करें</string>
+    <string name="tab_shop">दुकान</string>
+    <string name="tab_cart">कार्ट</string>
+    <string name="tab_orders">ऑर्डर</string>
+    <string name="tab_account">खाता</string>
+    <string name="tab_home">होम</string>
+    <string name="tab_stock">स्टॉक</string>
+    <string name="tab_earnings">कमाई</string>
+    <string name="tab_dispatch">डिस्पैच</string>
+    <string name="tab_delivery">डिलीवरी</string>
+    <string name="tab_profile">प्रोफ़ाइल</string>
+    <string name="channel_partner_orders">नए स्टोर ऑर्डर</string>
+    <string name="channel_rider_offers">डिलीवरी ऑफ़र</string>
+    <string name="channel_customer_updates">ऑर्डर अपडेट</string>
+</resources>

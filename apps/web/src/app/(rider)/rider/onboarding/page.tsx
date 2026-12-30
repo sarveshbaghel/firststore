@@ -49,18 +49,36 @@ export default function RiderOnboardingPage() {
     reader.readAsDataURL(file);
   };
 
+  const requiredDocKeys: ReadonlyArray<string> =
+    vehicleType === 'bicycle'
+      ? ['id_proof', 'selfie']
+      : ['id_proof', 'driving_licence', 'vehicle_rc', 'insurance', 'selfie'];
+
   const handleSubmit = async () => {
     setError('');
+    const missing = requiredDocKeys.filter((k) => {
+      const uploaded = docs[k];
+      const existing = rider?.documents?.find((x) => x.type === k);
+      const hasExisting = Boolean(existing && existing.status !== 'rejected');
+      return !uploaded?.url && !hasExisting;
+    });
+    if (missing.length > 0) {
+      setError(`Please upload all required documents: ${missing.map((m) => m.replace('_', ' ')).join(', ')}`);
+      return;
+    }
+
     setBusy(true);
     try {
-      const documentsPayload = DOC_TYPES.map((d) => {
+      const documentsPayload = DOC_TYPES.flatMap((d) => {
         const uploaded = docs[d.key];
         const existing = rider?.documents?.find((x) => x.type === d.key);
-        return {
+        const url = uploaded?.url || existing?.url;
+        if (!url) return [];
+        return [{
           type: d.key,
-          url: uploaded?.url || existing?.url || 'data:image/png;base64,iVBORw0KGgo=',
+          url,
           expiryDate: uploaded?.expiryDate || existing?.expiryDate,
-        };
+        }];
       });
 
       await riderFetch('/v1/rider/onboarding', {

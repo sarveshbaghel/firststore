@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">FirstStore</string>
+    <string name="press_again_to_exit">Press again to exit</string>
+    <string name="enable_notifications_title">Enable notifications?</string>
+    <string name="enable_notifications_body">Get instant alerts for order updates, new store orders, and delivery offers.</string>
+    <string name="allow">Allow</string>
+    <string name="not_now">Not now</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_up">Sign up</string>
+    <string name="sign_out">Sign out</string>
+    <string name="delete_account">Delete account</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="retry">Retry</string>
+    <string name="ok">OK</string>
+    <string name="help_and_support">Help &amp; Support</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="edit_profile">Edit Profile</string>
+    <string name="tab_shop">Shop</string>
+    <string name="tab_cart">Cart</string>
+    <string name="tab_orders">Orders</string>
+    <string name="tab_account">Account</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_stock">Stock</string>
+    <string name="tab_earnings">Earnings</string>
+    <string name="tab_dispatch">Dispatch</string>
+    <string name="tab_delivery">Delivery</string>
+    <string name="tab_profile">Profile</string>
+    <string name="channel_partner_orders">New Store Orders</string>
+    <string name="channel_rider_offers">Delivery Offers</string>
+    <string name="channel_customer_updates">Order Updates</string>
+</resources>
